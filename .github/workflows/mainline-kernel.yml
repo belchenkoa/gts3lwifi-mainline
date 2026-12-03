@@ -1,0 +1,34 @@
+name: Mainline kernel baseline
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-kernel.yml'
+      - 'scripts/ci/build-mainline-kernel.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  kernel:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 180
+    env:
+      BUILD_JOBS: '6'
+    steps:
+      - name: Checkout trusted branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build patched kernel
+        shell: bash
+        run: bash scripts/ci/build-mainline-kernel.sh
+      - name: Record local artifact path
+        if: always()
+        shell: bash
+        run: |
+          echo "Local artifacts: $HOME/android/mainline/artifacts/kernel-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Local logs: $HOME/android/mainline/logs/kernel-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.log" >> "$GITHUB_STEP_SUMMARY"

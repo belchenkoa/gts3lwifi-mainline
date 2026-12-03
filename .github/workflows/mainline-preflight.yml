@@ -1,0 +1,44 @@
+name: Mainline runner preflight
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths: ['.github/workflows/mainline-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 10
+    steps:
+      - name: Check host and build storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat /etc/os-release
+          uname -m
+          nproc
+          free -h
+          df -h "$HOME/android/mainline"
+          for tool in git curl clang ld.lld llvm-ar make flex bison bc dtc meson ninja python3; do
+            command -v "$tool"
+          done
+          clang --version
+          ld.lld --version
+          meson --version
+          ninja --version
+          python3 --version
+          for dir in kernel aosp15 artifacts logs; do
+            test -d "$HOME/android/mainline/$dir"
+            test -w "$HOME/android/mainline/$dir"
+          done
+          printf 'ARM64 compiler smoke test\n'
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf 'void test(void) {}\n' | clang --target=aarch64-linux-gnu -x c -c -o "$tmp/test.o" -
+          llvm-readelf -h "$tmp/test.o" | grep AArch64
+          echo 'Preflight passed; kernel/toolchain compatibility not yet verified.'

@@ -2,6 +2,12 @@
 # Build the checked-out project kernel, without flashing or installing packages.
 set -Eeuo pipefail
 export LC_ALL=C
+# Keep the host default LLVM untouched; use the dedicated kernel toolchain.
+export PATH="/usr/lib/llvm-22/bin:$PATH"
+if [[ ! -x /usr/lib/llvm-22/bin/clang || ! -x /usr/lib/llvm-22/bin/ld.lld ]]; then
+  echo "Install clang-22, lld-22 and llvm-22 from apt.llvm.org on the runner first." >&2
+  exit 1
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"

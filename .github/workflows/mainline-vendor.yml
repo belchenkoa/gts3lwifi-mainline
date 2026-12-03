@@ -1,0 +1,34 @@
+name: Mainline AOSP 15 vendor
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-vendor.yml'
+      - 'scripts/ci/build-mainline-vendor.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  vendor:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 1440
+    env:
+      BUILD_JOBS: '4'
+      SYNC_JOBS: '4'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Sync, patch and build vendor
+        shell: bash
+        run: bash scripts/ci/build-mainline-vendor.sh
+      - name: Record local artifact path
+        if: always()
+        shell: bash
+        run: |
+          echo "Local artifacts: $HOME/android/mainline/artifacts/vendor-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Local logs: $HOME/android/mainline/logs/vendor-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.log" >> "$GITHUB_STEP_SUMMARY"

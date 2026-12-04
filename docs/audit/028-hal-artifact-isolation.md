@@ -1,0 +1,3 @@
+# Audit 028 — HAL artifact isolation
+
+Run 47388630166 compiled Health reference successfully (104/104 actions; 3m17s reported by AOSP). Build manifest downgraded unfrozen AIDL V4 to frozen V3 in release configuration. Subsequent copy failed because OUT resolved to the AOSP product output, not audit directory. Commit c0ad42b754174d18a93f46e63b6297a6cbba93c9 uses readonly HAL_ARTIFACT_DIR, isolates envsetup/lunch/build in a subshell, captures PRODUCT_OUT explicitly and normalizes relative product paths. Existing incremental build outputs retained. Workflow status at check: [{"id":47392220552,"status":"in_progress","conclusion":null}]. No production vendor changes, no hardware testing. User-requested scheduled ChatGPT automation paused separately.

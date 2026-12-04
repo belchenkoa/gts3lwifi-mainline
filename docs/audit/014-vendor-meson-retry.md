@@ -1,0 +1,3 @@
+# Audit 014 — Meson installation and vendor retry
+
+2026-12-04. User confirmed successful installation of dedicated vendor-tools venv: Meson 1.7.2, Mako 1.3.9, PLY 3.11, PyYAML 6.0.2, MarkupSafe 3.0.4. Meson --version returned 1.7.2. Run 47327815749 initially failed; GitHub API confirmed successful request to rerun failed jobs. Persistent AOSP checkout and out directory retained; incremental reuse expected, not yet verified. Job status at check: [{"id":145032354402,"status":"in_progress","conclusion":null}]. Remaining: verify Meson propagation through AOSP/aospext, complete vendor build and hash artifacts. No source dependency revision change, no device writes.

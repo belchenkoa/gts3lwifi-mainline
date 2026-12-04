@@ -1,0 +1,33 @@
+name: Mainline T825 standalone vendor
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-standalone.yml'
+      - 'scripts/ci/build-standalone-vendor.sh'
+      - 'scripts/ci/standalone-overlay.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  standalone:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate scripts
+        run: |
+          bash -n scripts/ci/build-standalone-vendor.sh
+          python3 -m py_compile scripts/ci/standalone-overlay.py
+      - name: Integrate kernel modules and firmware offline
+        run: bash scripts/ci/build-standalone-vendor.sh
+      - name: Record local artifact path
+        if: always()
+        run: |
+          echo "Local artifacts: $HOME/android/mainline/artifacts/standalone-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"

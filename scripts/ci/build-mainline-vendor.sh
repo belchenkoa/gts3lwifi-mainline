@@ -36,6 +36,29 @@ echo "::group::AOSP source synchronization"
 # proceed to compilation with an incomplete sync.
 export GIT_HTTP_LOW_SPEED_LIMIT=1024
 export GIT_HTTP_LOW_SPEED_TIME=180
+# The libcamera manifest project name changed when its upstream moved.
+# Only repair the specific metadata mismatch, and only on the dedicated
+# build checkout. Preserve any checked-out files before forcing the repair.
+migration_log="$ART/libcamera-migration.log"
+if ! repo sync -c -j1 --no-tags --verbose vendor/camera/libcamera > "$migration_log" 2>&1; then
+  cat "$migration_log"
+  if grep -Fq -- '--force-sync not enabled' "$migration_log"; then
+    backup="$ART/libcamera-before-migration"
+    mkdir -p "$backup"
+    if [[ -d vendor/camera/libcamera ]]; then
+      cp -a vendor/camera/libcamera "$backup/worktree"
+    fi
+    if [[ -d .repo/projects/vendor/camera/libcamera.git ]]; then
+      cp -a .repo/projects/vendor/camera/libcamera.git "$backup/project.git"
+    fi
+    echo "Repairing libcamera project metadata only; backup: $backup"
+    repo sync -c -j1 --no-tags --verbose --force-sync vendor/camera/libcamera
+  else
+    echo "Targeted sync failed for another reason; continuing with bounded full-sync retries."
+  fi
+else
+  cat "$migration_log"
+fi
 sync_ok=0
 for attempt in 1 2 3; do
   echo "Source sync attempt $attempt/3: $(date -Is)"

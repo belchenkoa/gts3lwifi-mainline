@@ -27,19 +27,44 @@ if [[ ! -f "$BASE/host-storage-approved" ]]; then
   exit 2
 fi
 cd "$AOSP"
+echo "Initializing AOSP manifest: $(date -Is)"
 repo init -u https://android.googlesource.com/platform/manifest -b android-15.0.0_r36 --depth=1
 mkdir -p .repo/local_manifests
 cp "$ART/local-manifest.xml" .repo/local_manifests/gts3.xml
-repo sync -c -j"${SYNC_JOBS:-4}" --no-tags --fail-fast
+echo "::group::AOSP source synchronization"
+# Keep the persistent checkout and retry transient network failures, never
+# proceed to compilation with an incomplete sync.
+export GIT_HTTP_LOW_SPEED_LIMIT=1024
+export GIT_HTTP_LOW_SPEED_TIME=180
+sync_ok=0
+for attempt in 1 2 3; do
+  echo "Source sync attempt $attempt/3: $(date -Is)"
+  if repo sync -c -j"${SYNC_JOBS:-4}" --no-tags --verbose; then
+    sync_ok=1
+    break
+  fi
+  if [[ "$attempt" -lt 3 ]]; then
+    echo "Sync failed; retrying with existing Git objects after $((attempt * 60)) seconds."
+    sleep "$((attempt * 60))"
+  fi
+done
+echo "::endgroup::"
+if [[ "$sync_ok" != 1 ]]; then
+  echo "Source synchronization failed after three attempts." >&2
+  exit 1
+fi
+echo "Source sync complete: $(date -Is)"
 repo manifest -r -o "$ART/resolved-manifest.xml"
 mkdir -p device/samsung/gts3
 rsync -a --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
+echo "Checking vendor patches: $(date -Is)"
 bash device/samsung/gts3/patches/apply.sh --check
 bash device/samsung/gts3/patches/apply.sh
 # AOSP envsetup is not nounset-safe.
 set +u
 source build/envsetup.sh
 lunch aosp_gts3-bp1a-userdebug
+echo "Building vendorimage: $(date -Is)"
 m -j"${BUILD_JOBS:-4}" vendorimage
 set -u
 test -s out/target/product/gts3/vendor.img

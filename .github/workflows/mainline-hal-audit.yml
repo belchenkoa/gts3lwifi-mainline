@@ -1,0 +1,29 @@
+name: Mainline T825 HAL migration
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-hal-audit.yml'
+      - 'scripts/ci/audit-t825-hal.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  hal:
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script
+        run: bash -n scripts/ci/audit-t825-hal.sh
+      - name: Audit frozen interfaces and build Health reference
+        run: bash scripts/ci/audit-t825-hal.sh
+      - name: Record local artifact path
+        if: always()
+        run: echo "Local artifacts $HOME/android/mainline/artifacts/hal-audit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"

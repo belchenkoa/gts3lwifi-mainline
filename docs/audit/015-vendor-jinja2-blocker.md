@@ -1,0 +1,3 @@
+# Audit 015 — missing Jinja2
+
+2026-12-04. Run 47327815749 attempt 2 (job 145032354402) reached libcamera configuration with the new Meson; meson.build:291:8 reported Python module jinja2 not found. Ninja planned 7190 actions versus 21269 originally, confirming incremental reuse; failed at action 24 and stopped after action 27. No vendor image verified. Add Jinja2 to dedicated vendor-tools venv, check imports before sync/build and capture pip freeze in artifacts. Keep AOSP out directory. User installation required before retry; other dependencies may still be missing. No source revision change or flash.

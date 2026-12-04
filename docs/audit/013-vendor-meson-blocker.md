@@ -1,0 +1,3 @@
+# Audit 013 — vendor compilation and Meson blocker
+
+2026-12-04. Run 47277907145 repaired libcamera metadata, completed source synchronization and vendor patching, and reached 14081/21269 Ninja actions (66.2%). Build stopped at libcamera AOSPEXT configuration: Meson 0.61.2 is below required 1.0.1. Build duration reported 04:36:34. No vendor image verified. Preserve AOSP out directory for incremental build. Dedicated Python venv ~/android/mainline/vendor-tools with pinned Meson 1.7.2, Mako 1.3.9, PLY 3.11 and PyYAML 6.0.2 proposed; user must install it before retry. CI checks selected Meson before sync, prepends venv bin to PATH inherited by AOSP. Further Mesa requirements and successful incremental build remain unverified. No firmware changes or flash.

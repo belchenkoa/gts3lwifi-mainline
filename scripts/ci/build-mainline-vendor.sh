@@ -9,7 +9,12 @@ ART="$BASE/artifacts/vendor-$ID"
 mkdir -p "$ART" "$BASE/logs" "$AOSP"
 exec > >(tee "$BASE/logs/vendor-$ID.log" "$ART/build.log") 2>&1
 trap 'rc=$?; echo "Vendor build exit: $rc"; exit "$rc"' EXIT
-export PATH="$HOME/bin:/usr/bin:/bin:$PATH"
+export PATH="$HOME/android/mainline/vendor-tools/bin:$HOME/bin:/usr/bin:/bin:$PATH"
+if [[ ! -x "$HOME/android/mainline/vendor-tools/bin/meson" ]]; then
+  echo "Install the dedicated vendor tools venv with Meson 1.7.2 before retrying." >&2
+  exit 2
+fi
+python3 -c 'import subprocess; v=subprocess.check_output(["meson","--version"],text=True).strip(); assert v=="1.7.2", v'
 git -C "$ROOT" rev-parse HEAD > "$ART/source-commit.txt"
 git -C "$ROOT" ls-tree -r HEAD > "$ART/project-tree.txt"
 cp "$ROOT/android/device-gts3/manifests/gts3.xml" "$ART/local-manifest.xml"

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mainline-vendor.yml'
       - 'scripts/ci/build-mainline-vendor.sh'
+      - 'android/device-gts3/**'
   workflow_dispatch:
 permissions:
   contents: read

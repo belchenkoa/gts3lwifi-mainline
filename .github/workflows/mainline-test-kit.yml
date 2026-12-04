@@ -1,0 +1,31 @@
+name: Mainline T825 Android 16 test kit
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-test-kit.yml'
+      - 'scripts/ci/build-t825-test-kit.sh'
+      - 'docs/audit/021-t825-first-boot-plan.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  kit:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script
+        run: bash -n scripts/ci/build-t825-test-kit.sh
+      - name: Prepare offline Android 16 kit
+        run: bash scripts/ci/build-t825-test-kit.sh
+      - name: Record local artifact path
+        if: always()
+        run: |
+          echo "Local artifacts: $HOME/android/mainline/artifacts/test-kit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"

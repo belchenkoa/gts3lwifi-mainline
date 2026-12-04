@@ -1,0 +1,3 @@
+# Audit 023 — lk2nd checker fix
+
+Run 47375020254 failed at the Odin payload comparison because pathlib.Path.read() does not exist. GSI and both lk2nd downloads passed pinned SHA256 checks; system ext4 check passed; build.prop reported Android 16 SDK 36, arm64-v8a, security patch 2025-06-05. Vendor ext4 check passed before the failure. Commit 397e8bdc605c751c94d5744cd2c2c9c25c263e09 replaces Path.read() with Path.read_bytes(), preserving the byte equality assertion. Cached downloads reused after digest checks. New workflow status at check: [{"id":47378496852,"status":"in_progress","conclusion":null}]. Final kit validation, VINTF, installer adaptation and hardware boot remain outstanding. No device writes.

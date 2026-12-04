@@ -9,15 +9,49 @@ ART="$BASE/artifacts/vendor-$ID"
 mkdir -p "$ART" "$BASE/logs" "$AOSP"
 exec > >(tee "$BASE/logs/vendor-$ID.log" "$ART/build.log") 2>&1
 trap 'rc=$?; echo "Vendor build exit: $rc"; exit "$rc"' EXIT
-export PATH="$HOME/android/mainline/vendor-tools/bin:$HOME/bin:/usr/bin:/bin:$PATH"
-if [[ ! -x "$HOME/android/mainline/vendor-tools/bin/meson" ]]; then
-  echo "Install the dedicated vendor tools venv with Meson 1.7.2 before retrying." >&2
-  exit 2
+TOOLS="$BASE/vendor-tools"
+REQ="$ROOT/scripts/ci/vendor-requirements.txt"
+export PATH="$TOOLS/bin:$HOME/bin:/usr/bin:/bin:$PATH"
+echo "::group::Vendor dependency preflight"
+check_vendor_tools() {
+  [[ -x "$TOOLS/bin/python" ]] || return 1
+  "$TOOLS/bin/python" - "$REQ" <<'PY'
+import sys
+from importlib.metadata import version, PackageNotFoundError
+from pathlib import Path
+bad = []
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    name, expected = line.strip().split("==", 1)
+    try:
+        actual = version(name)
+    except PackageNotFoundError:
+        actual = "missing"
+    if actual != expected:
+        bad.append(f"{name}: {actual}; required {expected}")
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+import mesonbuild, jinja2, yaml, mako, ply
+print("Pinned vendor Python dependencies OK")
+PY
+}
+if ! check_vendor_tools; then
+  if [[ "${AUTO_INSTALL_DEPS:-0}" != 1 ]]; then
+    echo "Vendor tools missing or incompatible; set AUTO_INSTALL_DEPS=1 or install $REQ into $TOOLS." >&2
+    exit 2
+  fi
+  if [[ ! -x "$TOOLS/bin/python" ]]; then
+    /usr/bin/python3 -m venv "$TOOLS"
+  fi
+  "$TOOLS/bin/python" -m pip --disable-pip-version-check install --retries 3 --timeout 60 -r "$REQ"
+  check_vendor_tools
 fi
-python3 -c 'import subprocess; v=subprocess.check_output(["meson","--version"],text=True).strip(); assert v=="1.7.2", v'
-# Fail early if the Python modules used by the vendor generators are absent.
-python3 -c 'import jinja2, yaml, mako, ply; print("Vendor Python modules OK")'
-python3 -m pip freeze > "$ART/vendor-python-packages.txt"
+"$TOOLS/bin/python" -m pip check
+"$TOOLS/bin/python" -m pip freeze > "$ART/vendor-python-packages.txt"
+cp "$REQ" "$ART/vendor-requirements.txt"
+echo "::endgroup::"
 git -C "$ROOT" rev-parse HEAD > "$ART/source-commit.txt"
 git -C "$ROOT" ls-tree -r HEAD > "$ART/project-tree.txt"
 cp "$ROOT/android/device-gts3/manifests/gts3.xml" "$ART/local-manifest.xml"

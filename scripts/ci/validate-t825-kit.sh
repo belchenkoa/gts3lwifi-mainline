@@ -76,22 +76,20 @@ test -x "$CHECK"
 "$CHECK" --help > "$OUT/checkvintf-help.txt" 2>&1 || :
 # Build official AOSP host tools for the offline APEX inventory.
 HOST="$AOSP/out/host/linux-x86/bin"
-if [[ ! -x "$HOST/dump_apex_info" || ! -x "$HOST/deapexer" ]]; then
+if [[ ! -x "$HOST/deapexer" ]]; then
   cd "$AOSP"
   set +u
   source build/envsetup.sh
   lunch aosp_gts3-bp1a-userdebug
-  m -j4 dump_apex_info deapexer
+  m -j4 deapexer
   set -u
 fi
-test -x "$HOST/dump_apex_info"
 test -x "$HOST/deapexer"
-"$HOST/dump_apex_info" --help > "$OUT/dump-apex-info-help.txt" 2>&1 || :
 "$HOST/deapexer" --help > "$OUT/deapexer-help.txt" 2>&1 || :
 # Use the actual installed APEX packages, including CAPEX original_apex.
 # Extract each into the canonical module-name directory expected by libvintf.
 python3 - "$W/extract" "$HOST" <<'PY'
-import pathlib, subprocess, sys, zipfile, shutil, tempfile, re, json
+import pathlib, subprocess, sys, zipfile, shutil, tempfile, re, xml.etree.ElementTree as ET
 root,host=map(pathlib.Path,sys.argv[1:])
 out=root/"apex"
 out.mkdir()
@@ -103,10 +101,12 @@ def varint(data,i):
     raise ValueError("invalid varint")
 def manifest(data):
     # ApexManifest protobuf: field 1 name, field 2 version.
-    i=0; name=None
+    i=0; name=None; version=None; version_name=""
     while i<len(data):
         tag,i=varint(data,i); field,wire=tag>>3,tag&7
-        if wire==0: _,i=varint(data,i)
+        if wire==0:
+            value,i=varint(data,i)
+            if field==2:version=value
         elif wire==2:
             n,i=varint(data,i); val=data[i:i+n]; i+=n
             if field==1:name=val.decode()
@@ -114,15 +114,17 @@ def manifest(data):
         elif wire==5:i+=4
         else:raise ValueError("unexpected wire type")
     if not name or not re.fullmatch(r"[A-Za-z0-9_.-]+",name):raise ValueError("invalid APEX name")
-    return name
+    if version is None:raise ValueError("Missing APEX version: "+name)
+    return name,version,version_name
 seen=set()
+inventory=ET.Element("apex-info-list")
 for partition in ("system","system_ext","product","vendor","odm"):
     directory=root/partition/"apex"
     if not directory.is_dir():continue
     for p in sorted(directory.iterdir()):
         if p.is_symlink():raise RuntimeError("Unexpected APEX symlink: "+str(p))
         if p.is_dir():
-            name=manifest((p/"apex_manifest.pb").read_bytes())
+            name,version,version_name=manifest((p/"apex_manifest.pb").read_bytes())
             if name in seen:raise RuntimeError("Duplicate APEX: "+name)
             shutil.copytree(p,out/name,symlinks=True)
         elif p.suffix in (".apex",".capex"):
@@ -133,7 +135,7 @@ for partition in ("system","system_ext","product","vendor","odm"):
                     with zipfile.ZipFile(p) as z, z.open("original_apex") as src, package.open("wb") as dst:
                         shutil.copyfileobj(src,dst)
                 with zipfile.ZipFile(package) as z:
-                    name=manifest(z.read("apex_manifest.pb"))
+                    name,version,version_name=manifest(z.read("apex_manifest.pb"))
                 if name in seen:raise RuntimeError("Duplicate APEX: "+name)
                 args=[str(host/"deapexer")]
                 if (host/"debugfs").is_file():args+=["--debugfs_path",str(host/"debugfs")]
@@ -142,12 +144,14 @@ for partition in ("system","system_ext","product","vendor","odm"):
                 args+=["extract",str(package),str(out/name)]
                 subprocess.run(args,check=True)
         else:continue
+        installed="/"+partition+"/apex/"+p.name
+        ET.SubElement(inventory,"apex-info",moduleName=name,modulePath=installed,preinstalledModulePath=installed,versionCode=str(version),versionName=version_name,isFactory="true",isActive="true",lastUpdateMillis="0",provideSharedApexLibs="false")
         seen.add(name)
         print("Extracted APEX:",partition,name,flush=True)
 if not seen:raise RuntimeError("No APEX modules extracted")
+ET.ElementTree(inventory).write(out/"apex-info-list.xml",encoding="utf-8",xml_declaration=True)
 PY
-# Generate the inventory with the AOSP host tool; never substitute an empty list.
-"$HOST/dump_apex_info" --root_dir "$W/extract"
+# Offline factory-only inventory derived from actual package manifests, not a runtime activation report.
 test -s "$W/extract/apex/apex-info-list.xml"
 cp "$W/extract/apex/apex-info-list.xml" "$OUT/"
 python3 - "$W/extract/apex" <<'PY'

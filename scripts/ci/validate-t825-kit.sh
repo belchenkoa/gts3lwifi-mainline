@@ -52,8 +52,15 @@ for part in ("product","system_ext"):
             break
 for part in ("odm","product","system_ext"):
     (w/"extract"/part).mkdir(exist_ok=True)
-for path in ("/etc/vintf","/etc/manifest.xml"):
-    pass
+# AOSP dump_apex_info expects installed APEX trees under PRODUCT_OUT/apex
+# and partition directories. Extract actual packages from both images.
+extract(system,prefix+"/apex",w/"extract/system")
+extract(vendor,"/apex",w/"extract/vendor")
+for part in ("product","system_ext"):
+    for path in (prefix+"/"+part+"/apex","/"+part+"/apex"):
+        if directory(system,path):
+            extract(system,path,w/"extract"/part)
+            break
 PY
 CHECK="$AOSP/out/host/linux-x86/bin/checkvintf"
 if [[ ! -x "$CHECK" ]]; then
@@ -67,6 +74,92 @@ if [[ ! -x "$CHECK" ]]; then
 fi
 test -x "$CHECK"
 "$CHECK" --help > "$OUT/checkvintf-help.txt" 2>&1 || :
+# Build official AOSP host tools for the offline APEX inventory.
+HOST="$AOSP/out/host/linux-x86/bin"
+if [[ ! -x "$HOST/dump_apex_info" || ! -x "$HOST/deapexer" ]]; then
+  cd "$AOSP"
+  set +u
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j4 dump_apex_info deapexer
+  set -u
+fi
+test -x "$HOST/dump_apex_info"
+test -x "$HOST/deapexer"
+"$HOST/dump_apex_info" --help > "$OUT/dump-apex-info-help.txt" 2>&1 || :
+"$HOST/deapexer" --help > "$OUT/deapexer-help.txt" 2>&1 || :
+# Use the actual installed APEX packages, including CAPEX original_apex.
+# Extract each into the canonical module-name directory expected by libvintf.
+python3 - "$W/extract" "$HOST" <<'PY'
+import pathlib, subprocess, sys, zipfile, shutil, tempfile, re, json
+root,host=map(pathlib.Path,sys.argv[1:])
+out=root/"apex"
+out.mkdir()
+def varint(data,i):
+    v=0
+    for shift in range(0,70,7):
+        b=data[i]; i+=1; v|=(b&127)<<shift
+        if not b&128:return v,i
+    raise ValueError("invalid varint")
+def manifest(data):
+    # ApexManifest protobuf: field 1 name, field 2 version.
+    i=0; name=None
+    while i<len(data):
+        tag,i=varint(data,i); field,wire=tag>>3,tag&7
+        if wire==0: _,i=varint(data,i)
+        elif wire==2:
+            n,i=varint(data,i); val=data[i:i+n]; i+=n
+            if field==1:name=val.decode()
+        elif wire==1:i+=8
+        elif wire==5:i+=4
+        else:raise ValueError("unexpected wire type")
+    if not name or not re.fullmatch(r"[A-Za-z0-9_.-]+",name):raise ValueError("invalid APEX name")
+    return name
+seen=set()
+for partition in ("system","system_ext","product","vendor","odm"):
+    directory=root/partition/"apex"
+    if not directory.is_dir():continue
+    for p in sorted(directory.iterdir()):
+        if p.is_symlink():raise RuntimeError("Unexpected APEX symlink: "+str(p))
+        if p.is_dir():
+            name=manifest((p/"apex_manifest.pb").read_bytes())
+            if name in seen:raise RuntimeError("Duplicate APEX: "+name)
+            shutil.copytree(p,out/name,symlinks=True)
+        elif p.suffix in (".apex",".capex"):
+            with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+                package=p
+                if p.suffix==".capex":
+                    package=pathlib.Path(tmp)/"original.apex"
+                    with zipfile.ZipFile(p) as z, z.open("original_apex") as src, package.open("wb") as dst:
+                        shutil.copyfileobj(src,dst)
+                with zipfile.ZipFile(package) as z:
+                    name=manifest(z.read("apex_manifest.pb"))
+                if name in seen:raise RuntimeError("Duplicate APEX: "+name)
+                args=[str(host/"deapexer")]
+                if (host/"debugfs").is_file():args+=["--debugfs_path",str(host/"debugfs")]
+                else:args+=["--debugfs_path","/usr/sbin/debugfs"]
+                if (host/"fsck.erofs").is_file():args+=["--fsckerofs_path",str(host/"fsck.erofs")]
+                args+=["extract",str(package),str(out/name)]
+                subprocess.run(args,check=True)
+        else:continue
+        seen.add(name)
+        print("Extracted APEX:",partition,name,flush=True)
+if not seen:raise RuntimeError("No APEX modules extracted")
+PY
+# Generate the inventory with the AOSP host tool; never substitute an empty list.
+"$HOST/dump_apex_info" --root_dir "$W/extract"
+test -s "$W/extract/apex/apex-info-list.xml"
+cp "$W/extract/apex/apex-info-list.xml" "$OUT/"
+python3 - "$W/extract/apex" <<'PY'
+import sys,pathlib,xml.etree.ElementTree as ET
+p=pathlib.Path(sys.argv[1])
+entries=ET.parse(p/"apex-info-list.xml").getroot().findall("apex-info")
+assert entries, "Empty APEX inventory"
+for e in entries:
+    if e.get("isActive")=="true":
+        assert (p/e.attrib["moduleName"]).is_dir(),e.attrib
+print("APEX inventory entries:",len(entries))
+PY
 # Record kernel feature inventory without claiming Android certification.
 python3 - "$K/kernel.config" "$OUT/kernel-features.txt" <<'PY'
 import pathlib,sys
@@ -83,6 +176,7 @@ PY
 # and config are supplied, not inferred from the Android system image.
 set +e
 "$CHECK" --check-compat \
+  --dirmap "/apex:$W/extract/apex" \
   --dirmap "/system:$W/extract/system" \
   --dirmap "/vendor:$W/extract/vendor" \
   --dirmap "/odm:$W/extract/odm" \

@@ -125,6 +125,29 @@ rsync -a --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
 echo "Checking vendor patches: $(date -Is)"
 bash device/samsung/gts3/patches/apply.sh --check
 bash device/samsung/gts3/patches/apply.sh
+# Mesa's Android makefile explicitly puts /usr/bin before the inherited PATH.
+# Patch only the known host-tool invocation, idempotently, in the build checkout.
+python3 - "$AOSP/external/mesa3d-upstream/android" "$TOOLS/bin" <<'PY'
+import sys
+from pathlib import Path
+root, tools = Path(sys.argv[1]), sys.argv[2]
+old = "PATH=/usr/bin:/usr/local/bin:"
+new = "PATH=" + tools + ":/usr/bin:/usr/local/bin:"
+count = 0
+for p in root.rglob("*"):
+    if not p.is_file() or p.suffix != ".mk":
+        continue
+    text = p.read_text()
+    if old in text:
+        count += text.count(old)
+        p.write_text(text.replace(old, new))
+        print("Mesa host tool PATH fixed:", p)
+    elif new in text:
+        count += text.count(new)
+if not count:
+    sys.exit("Mesa host tool PATH invocation not found; inspect upstream makefile")
+PY
+PATH="$TOOLS/bin:/usr/bin:/usr/local/bin:$PATH" meson --version
 # AOSP envsetup is not nounset-safe.
 set +u
 source build/envsetup.sh

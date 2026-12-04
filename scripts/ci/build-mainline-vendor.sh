@@ -15,6 +15,9 @@ if [[ ! -x "$HOME/android/mainline/vendor-tools/bin/meson" ]]; then
   exit 2
 fi
 python3 -c 'import subprocess; v=subprocess.check_output(["meson","--version"],text=True).strip(); assert v=="1.7.2", v'
+# Fail early if the Python modules used by the vendor generators are absent.
+python3 -c 'import jinja2, yaml, mako, ply; print("Vendor Python modules OK")'
+python3 -m pip freeze > "$ART/vendor-python-packages.txt"
 git -C "$ROOT" rev-parse HEAD > "$ART/source-commit.txt"
 git -C "$ROOT" ls-tree -r HEAD > "$ART/project-tree.txt"
 cp "$ROOT/android/device-gts3/manifests/gts3.xml" "$ART/local-manifest.xml"

@@ -68,7 +68,7 @@ p=Path(sys.argv[1])
 with tarfile.open(p/"lk2nd-gts3llte-odin.tar") as t:
     m=t.getmembers()
     assert len(m)==1 and m[0].isfile() and m[0].name in ("boot.img","./boot.img")
-    assert t.extractfile(m[0]).read()==(p/"lk2nd-gts3llte.img").read()
+    assert t.extractfile(m[0]).read()==(p/"lk2nd-gts3llte.img").read_bytes()
 assert (p/"boot-gts3llte.img").open("rb").read(8)==b"ANDROID!"
 print("lk2nd archive and Android boot header validated")
 PY

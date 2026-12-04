@@ -175,15 +175,18 @@ PRODUCT_COPY_FILES += \
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.core.le.vendor_capabilities.enabled=false
 
-# --- Health, lights: ours (hal/), from /sys/class/power_supply and backlight ---
+# --- Vanilla GSI migration: generated AOSP Health implementation ---
+# The release configuration freezes the reference service at AIDL v3.
+# Unlike the old hand-written v1 service, this uses AOSP BatteryMonitor.
+# Actual SM-T825 power_supply behavior still requires device testing.
+# Keep OneUI-only stubs out of the default Vanilla image. Their old thermal
+# stub was not a real implementation; a separate sensor-backed HAL is needed.
 PRODUCT_PACKAGES += \
-    android.hardware.health-service.gts3 \
+    android.hardware.health-service.example \
     android.hardware.lights-service.gts3
 
-# --- Samsung system images (OneUI): stand-ins for the Samsung HALs their
-# system_server waits for forever (hal/samsung/). A plain GSI never asks.
-PRODUCT_PACKAGES += \
-    vendor.samsung.hardware.seh-stubs
+# Preserve the legacy OneUI sources, but do not package them alongside the
+# Vanilla health service. OneUI support is deferred to a separate profile.
 
 # --- Security: software KeyMint and Gatekeeper (no trusted OS used yet) ---
 PRODUCT_PACKAGES += \

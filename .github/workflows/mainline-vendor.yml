@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mainline-vendor.yml'
       - 'scripts/ci/build-mainline-vendor.sh'
+      - 'scripts/ci/vendor-requirements.txt'
       - 'android/device-gts3/**'
   workflow_dispatch:
 permissions:
@@ -18,6 +19,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, android-mainline]
     timeout-minutes: 1440
     env:
+      AUTO_INSTALL_DEPS: '1'
       BUILD_JOBS: '4'
       SYNC_JOBS: '4'
     steps:

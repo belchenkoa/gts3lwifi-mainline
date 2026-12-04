@@ -1,0 +1,33 @@
+name: Mainline T825 final validation
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-final-validation.yml'
+      - 'scripts/ci/validate-t825-kit.sh'
+      - 'scripts/ci/t825-device-preflight.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate scripts
+        run: |
+          bash -n scripts/ci/validate-t825-kit.sh
+          bash -n scripts/ci/t825-device-preflight.sh
+      - name: Run offline compatibility checks
+        run: bash scripts/ci/validate-t825-kit.sh
+      - name: Record local artifact path
+        if: always()
+        run: |
+          echo "Local artifacts: $HOME/android/mainline/artifacts/final-validation-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"

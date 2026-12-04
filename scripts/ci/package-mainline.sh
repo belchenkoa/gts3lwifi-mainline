@@ -2,6 +2,9 @@
 set -Eeuo pipefail
 export LC_ALL=C
 BASE="$HOME/android/mainline"
+# CI runs on the dedicated packaging runner; local invocation is opt-in.
+export AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-${GITHUB_ACTIONS:+1}}"
+
 K="$BASE/artifacts/kernel-47086905950-2"
 V="$BASE/artifacts/vendor-47345942035-1"
 AOSP="$BASE/aosp15"
@@ -42,20 +45,49 @@ if [[ ! -s "$BB" ]]; then
 fi
 readelf -h "$BB" | grep -q AArch64
 if readelf -l "$BB" | grep -q INTERP; then echo "BusyBox must be static"; exit 1; fi
-# Use AOSP's already downloaded Clang and NDK sysroot, not a host compiler.
-CLANG="$AOSP/prebuilts/clang/host/linux-x86/clang-r536225/bin/clang"
-SYSROOT="$AOSP/prebuilts/ndk/current/platforms/android-33/arch-arm64"
-# Modern AOSP prebuilts use a unified NDK sysroot instead.
-if [[ ! -d "$SYSROOT/usr/include" ]]; then
-  SYSROOT="$AOSP/prebuilts/ndk/current"
-fi
-# Prefer an installed NDK, otherwise obtain an official pinned revision.
+# Provision a fixed NDK release, without sudo or system-wide changes.
+# Official Android NDK r27c release metadata (Linux x86_64):
+# https://github.com/android/ndk/wiki/Home/24fe2d7ee3591346e0e8ae615977a15c0a4fba40
 NDK="${ANDROID_NDK_HOME:-$BASE/inputs/android-ndk-r27c}"
-if [[ ! -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang" ]]; then
-  echo "Android NDK r27c required at $NDK (or set ANDROID_NDK_HOME)."
-  echo "Official archive: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip"
-  exit 2
+NDK_REV=27.2.12479018
+NDK_SHA1=090e8083a715fdb1a3e402d0763c388abb03fb4e
+NDK_SIZE=663987688
+NDK_URL=https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+ndk_valid() {
+  [[ -x "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang" && -f "$NDK/source.properties" ]] &&
+  grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018[[:space:]]*$' "$NDK/source.properties"
+}
+if ! ndk_valid; then
+  if [[ -n "${ANDROID_NDK_HOME:-}" || -e "$NDK" ]]; then
+    echo "Existing NDK is invalid or incompatible: $NDK; refusing to overwrite." >&2
+    exit 2
+  fi
+  if [[ "${AUTO_INSTALL_DEPS:-0}" != 1 ]]; then
+    echo "NDK r27c missing; enable AUTO_INSTALL_DEPS=1." >&2
+    exit 2
+  fi
+  command -v unzip
+  mkdir -p "$BASE/inputs/downloads"
+  ZIP="$BASE/inputs/downloads/android-ndk-r27c-linux.zip"
+  verify_ndk_zip() {
+    [[ -f "$1" && "$(stat -c %s "$1")" == "$NDK_SIZE" ]] &&
+    printf '%s  %s\n' "$NDK_SHA1" "$1" | sha1sum -c -
+  }
+  if ! verify_ndk_zip "$ZIP"; then
+    echo "Downloading official Android NDK r27c"
+    curl --fail --location --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 180 --output "$ZIP.partial" "$NDK_URL"
+    verify_ndk_zip "$ZIP.partial"
+    mv -f "$ZIP.partial" "$ZIP"
+  fi
+  STAGE=$(mktemp -d "$BASE/inputs/ndk-stage.XXXXXX")
+  unzip -q "$ZIP" -d "$STAGE"
+  test -x "$STAGE/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang"
+  mv -T "$STAGE/android-ndk-r27c" "$NDK"
+  rmdir "$STAGE"
 fi
+ndk_valid
+cat "$NDK/source.properties" | tee "$OUT/ndk-source.properties"
+printf '%s\n' "$NDK_URL" "$NDK_SHA1" "$NDK_SIZE" > "$OUT/ndk-release.txt"
 NDK="$NDK" sh "$G/dhcpd/build.sh"
 NDK="$NDK" sh "$G/bdaddr/build.sh"
 for f in "$G/dhcpd/gsi-dhcpd" "$G/bdaddr/gts3-bdaddr"; do
@@ -88,5 +120,5 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt > SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt > SHA256SUMS)
 echo "Boot and integration inputs prepared. Standalone vendor assembly is not yet implemented; DO NOT FLASH."

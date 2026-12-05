@@ -1,0 +1,11 @@
+cc_binary {
+    name: "android.hardware.thermal-service.gts3",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["Thermal.cpp"],
+    cpp_std: "c++17",
+    shared_libs: ["libbinder_ndk", "android.hardware.thermal-V2-ndk", "liblog"],
+    cflags: ["-Wall", "-Wextra"],
+    init_rc: ["thermal.rc"],
+    vintf_fragments: ["thermal.xml"],
+}

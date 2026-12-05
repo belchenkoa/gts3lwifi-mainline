@@ -1,0 +1,4 @@
+service vendor.thermal-gts3 /vendor/bin/hw/android.hardware.thermal-service.gts3
+    class hal
+    user system
+    group system

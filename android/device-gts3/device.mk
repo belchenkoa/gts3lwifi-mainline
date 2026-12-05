@@ -180,9 +180,10 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Unlike the old hand-written v1 service, this uses AOSP BatteryMonitor.
 # Actual SM-T825 power_supply behavior still requires device testing.
 # Keep OneUI-only stubs out of the default Vanilla image. Their old thermal
-# stub was not a real implementation; a separate sensor-backed HAL is needed.
+# stub was not a real implementation; use the experimental sysfs-backed HAL.
 PRODUCT_PACKAGES += \
     android.hardware.health-service.example \
+    android.hardware.thermal-service.gts3 \
     android.hardware.lights-service.gts3
 
 # Preserve the legacy OneUI sources, but do not package them alongside the

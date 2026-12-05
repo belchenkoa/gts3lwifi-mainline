@@ -39,3 +39,6 @@
 /vendor/bin/libcamera/softisp_ipa_proxy                                      u:object_r:hal_camera_default_exec:s0
 /dev/media[0-9]+                                                             u:object_r:video_device:s0
 /dev/v4l-subdev[0-9]+                                                        u:object_r:video_device:s0
+
+# Mainline thermal HAL
+/vendor/bin/hw/android\.hardware\.thermal-service\.gts3 u:object_r:hal_thermal_default_exec:s0

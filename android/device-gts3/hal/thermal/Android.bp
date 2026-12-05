@@ -4,6 +4,7 @@ cc_binary {
     relative_install_path: "hw",
     srcs: ["Thermal.cpp"],
     cpp_std: "c++17",
+    cppflags: ["-fexceptions"],
     shared_libs: ["libbinder_ndk", "android.hardware.thermal-V2-ndk", "liblog"],
     cflags: ["-Wall", "-Wextra"],
     init_rc: ["thermal.rc"],

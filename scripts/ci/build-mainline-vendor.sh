@@ -99,6 +99,8 @@ start = last = report = time.monotonic()
 if ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)!=0:
     raise OSError(ctypes.get_errno(),"PR_SET_CHILD_SUBREAPER")
 stopping=False
+pressure_since=None
+pressure_sample=0
 def diagnostic(reason):
     print("\n[watchdog] "+name+" "+reason, flush=True)
     for args in (["free","-h"],["df","-h","."],["df","-i","."],
@@ -177,6 +179,21 @@ try:
             if now-start>=hard: reason="hard timeout"
             elif now-last>=quiet: reason="no stage output"
             elif shutil.disk_usage(".").free<20*1024**3: reason="guest free disk below 20 GiB"
+            # Stop sustained swap thrashing, not transient low free memory.
+            if name in ("thermal-compile","vendorimage") and now-pressure_sample>=10:
+                pressure_sample=now
+                try:
+                    mem=dict((l.split(":")[0],int(l.split()[1])) for l in Path("/proc/meminfo").read_text().splitlines() if ":" in l)
+                    io=next(l for l in Path("/proc/pressure/io").read_text().splitlines() if l.startswith("full "))
+                    stall=float(io.split()[1].split("=")[1])
+                    bad=mem["MemAvailable"]<512*1024 and stall>=70
+                    if bad:
+                        if pressure_since is None: pressure_since=now
+                        elif now-pressure_since>=180:
+                            reason="sustained RAM exhaustion and IO pressure (180s)"
+                    else: pressure_since=None
+                except (OSError,ValueError,KeyError,StopIteration) as e:
+                    print("[watchdog] resource sample unavailable:",e,flush=True)
             if reason:
                 diagnostic(reason); stop(); sys.exit(124)
         sys.exit(p.wait())
@@ -351,7 +368,105 @@ PY
 PATH="$TOOLS/bin:/usr/bin:/usr/local/bin:$PATH" meson --version
 # AOSP envsetup is isolated to each guarded stage. First compile the new
 # HAL; don't run vendorimage if its actual generated AIDL contract fails.
+# Soong bootstrap launches soong_build with a cleared environment. Inject
+# explicit runtime settings at main() rather than relying on exported vars.
+# Keep the original file and reject unexpected source changes.
+export GOMEMLIMIT=16GiB GOGC=40 GOMAXPROCS=4
 export BUILD_JOBS="${BUILD_JOBS:-4}"
+if (( BUILD_JOBS > 2 )); then BUILD_JOBS=2; fi
+/usr/bin/python3 - "$AOSP/build/soong/cmd/soong_build/main.go" "$ART" <<'PY'
+import re,sys,hashlib
+from pathlib import Path
+p,art=Path(sys.argv[1]),Path(sys.argv[2])
+s=p.read_text()
+marker="// GTS3 CI memory tuning"
+block='''func main() {
+    // GTS3 CI memory tuning
+    runtime.GOMAXPROCS(4)
+    debug.SetGCPercent(40)
+    debug.SetMemoryLimit(16 * 1024 * 1024 * 1024)
+    fmt.Fprintln(os.Stderr, "[gts3-soong] GOMAXPROCS=4 GOGC=40 GOMEMLIMIT=16GiB")
+'''
+if marker not in s:
+    if s.count("func main() {")!=1 or s.count("import (")!=1:
+        sys.exit("Unexpected soong_build source; inspect before tuning")
+    (art/"soong-main.original.go").write_text(s)
+    for pkg in ("runtime","runtime/debug"):
+        if not re.search(r'^\s*(?:\w+\s+)?"'+re.escape(pkg)+r'"\s*
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded thermal-compile 120 45 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
+'
+test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded vendorimage 180 45 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" vendorimage
+'
+
+test -s out/target/product/gts3/vendor.img
+cp out/target/product/gts3/vendor.img "$ART/vendor.img"
+(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
+echo "Raw vendor artifacts: $ART"
+,s,re.M):
+            s=s.replace("import (","import (\n\t\""+pkg+"\"",1)
+    if not re.search(r'^\s*"fmt"\s*
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded thermal-compile 90 30 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
+'
+test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded vendorimage 180 45 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" vendorimage
+'
+
+test -s out/target/product/gts3/vendor.img
+cp out/target/product/gts3/vendor.img "$ART/vendor.img"
+(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
+echo "Raw vendor artifacts: $ART"
+,s,re.M) or not re.search(r'^\s*"os"\s*
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded thermal-compile 90 30 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
+'
+test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
+/usr/bin/python3 -u "$PREFLIGHT"
+guarded vendorimage 180 45 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" vendorimage
+'
+
+test -s out/target/product/gts3/vendor.img
+cp out/target/product/gts3/vendor.img "$ART/vendor.img"
+(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
+echo "Raw vendor artifacts: $ART"
+,s,re.M):
+        sys.exit("Unexpected fmt/os imports")
+    s=s.replace("func main() {",block,1)
+    p.write_text(s)
+elif block not in s:
+    sys.exit("Unexpected existing memory tuning block")
+(art/"soong-main.tuned.go").write_text(s)
+print("Soong source tuning SHA256:",hashlib.sha256(s.encode()).hexdigest())
+PY
+echo "Build tuning: GOMEMLIMIT=$GOMEMLIMIT GOGC=$GOGC GOMAXPROCS=$GOMAXPROCS BUILD_JOBS=$BUILD_JOBS"
 /usr/bin/python3 -u "$PREFLIGHT"
 guarded thermal-compile 90 30 bash -c '
   set -e

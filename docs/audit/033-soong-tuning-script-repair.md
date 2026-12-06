@@ -1,0 +1,3 @@
+# Audit 033 — Soong tuning script repair
+
+Run 47624718748 failed before compilation, with Python SyntaxError unterminated string literal at line 18. The inserted regex contained a replacement-string sequence that expanded the rest of the shell script inside the heredoc. Commit 1234ceb745500505b33d2e8e6357c17d4090172a reconstructs the affected block using literal slicing and removes the regex dependency, retains Go tuning and pressure watchdog, restores thermal timeouts 120/45, adds bash syntax and AST checks of six embedded Python blocks before source operations. No actual Soong runtime validation yet; new runner execution is required. Workflow: [{"id":47625322913,"status":"queued","conclusion":null}].

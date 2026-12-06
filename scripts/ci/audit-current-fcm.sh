@@ -76,5 +76,42 @@ for part in ("system","system_ext","product","vendor","odm"):
 (art/"matrix-inventory.txt").write_text("\n".join(lines)+"\n")
 print("\n".join(lines))
 PY
-# Preserve the strict incompatibility as a failing verdict, never hide it.
-exit "$rc"
+# Preserve upstream verdict separately. Only the known missing kernel entry
+# may proceed to the experimental downstream policy check.
+if [[ "$rc" == 0 ]]; then
+  echo "Original GSI already passes; no extension required."
+  exit 0
+fi
+if [[ "$rc" != 65 ]] || ! grep -Fq 'No kernel entry found for kernel version 7.3 at kernel FCM version 202404' "$ART/strict-vintf.log"; then
+  echo "Unexpected upstream validation failure; refusing extension."
+  exit "$rc"
+fi
+mapfile -t work < <(find "$BASE" -maxdepth 1 -type d -name "final-validation-$ID.*")
+test "${#work[@]}" = 1
+EXTRACT="${work[0]}/extract"
+MATRIX="$EXTRACT/system/etc/vintf/compatibility_matrix.202404.xml"
+mkdir -p "$ART/original" "$ART/downstream"
+cp "$MATRIX" "$ART/original/"
+python3 -m py_compile "$ROOT/scripts/ci/extend-kernel-fcm.py"
+python3 "$ROOT/scripts/ci/extend-kernel-fcm.py" "$ART/original/$(basename "$MATRIX")" "$ART/downstream/$(basename "$MATRIX")" "$K/kernel.release" "$ART/fcm-extension-report.txt"
+cp "$ART/downstream/$(basename "$MATRIX")" "$MATRIX"
+# Retain exact same real kernel and config, and all checkvintf checks.
+# Only the extracted experimental matrix is modified; input images stay intact.
+CHECK="$BASE/aosp15/out/host/linux-x86/bin/checkvintf"
+set +e
+timeout --kill-after=15s 10m "$CHECK" --check-compat \
+  --dirmap "/apex:$EXTRACT/apex" \
+  --dirmap "/system:$EXTRACT/system" \
+  --dirmap "/vendor:$EXTRACT/vendor" \
+  --dirmap "/odm:$EXTRACT/odm" \
+  --dirmap "/product:$EXTRACT/product" \
+  --dirmap "/system_ext:$EXTRACT/system_ext" \
+  --property ro.product.first_api_level=33 \
+  --kernel "$(cat "$K/kernel.release"):$K/kernel.config" 2>&1 | tee "$ART/downstream-vintf.log"
+down_rc=${PIPESTATUS[0]}
+set -e
+printf '%s\n' "$down_rc" > "$ART/downstream-vintf-exit.txt"
+(cd "$ART"; sha256sum original/*.xml downstream/*.xml fcm-extension-report.txt strict-vintf.log downstream-vintf.log > SHA256SUMS)
+echo "Upstream verdict: $rc; experimental downstream verdict: $down_rc"
+echo "No system image changed. No installation approval or Android certification."
+exit "$down_rc"

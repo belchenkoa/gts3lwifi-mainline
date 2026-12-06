@@ -11,6 +11,10 @@ fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
+mkdir -p "$BASE/kernel"
+# Shared workflow concurrency serializes runner jobs. Do not remove live trees.
+python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
+test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480
 WORK=$(mktemp -d "$BASE/kernel/build-$ID.XXXXXX")
 ART="$BASE/artifacts/kernel-$ID"
 mkdir -p "$ART" "$BASE/logs" "$BASE/kernel/downloads"
@@ -88,7 +92,11 @@ assert len(requested)==124
 # PM_AUTOSLEEP is part of the existing mainline power design; disabling
 # before reviewing the Android suspend service could regress suspend.
 # NFS/FHANDLE/SYSVIPC are retained pending review of boot/debug dependencies.
-hold={"CONFIG_PM_AUTOSLEEP","CONFIG_NFS_FS","CONFIG_FHANDLE","CONFIG_SYSVIPC"}
+# Third pass: standalone Android boots local ext4 loop images, not NFS.
+# FHANDLE/SYSVIPC are not used by the standalone ramdisk; test the Android
+# configuration without these features. Retain autosleep until suspend
+# ownership is validated on the physical tablet.
+hold={"CONFIG_PM_AUTOSLEEP"}
 # These are dependency requests for existing symbols, not fake definitions.
 deps={"CONFIG_EXPERT":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y",
       "CONFIG_NET_SCHED":"y","CONFIG_NET_CLS_ACT":"y","CONFIG_NET_EMATCH":"y",
@@ -114,7 +122,7 @@ deps.update({
     "CONFIG_HID":"y","CONFIG_HID_BATTERY_STRENGTH":"y","CONFIG_INPUT_FF_MEMLESS":"y",
     "CONFIG_LEDS_CLASS":"y","CONFIG_NEW_LEDS":"y","CONFIG_LEDS_CLASS_MULTICOLOR":"y",
     "CONFIG_DEBUG_KERNEL":"y","CONFIG_SCHEDSTATS":"y","CONFIG_CPU_FREQ":"y",
-    "CONFIG_MEMFD_CREATE":"y","CONFIG_TASKSTATS":"y","CONFIG_TASK_DELAY_ACCT":"y",
+    "CONFIG_MEMFD_CREATE":"y","CONFIG_MEMFD_ASHMEM_SHIM":"y","CONFIG_SHMEM":"y","CONFIG_TASKSTATS":"y","CONFIG_TASK_DELAY_ACCT":"y",
     "CONFIG_TASK_XACCT":"y","CONFIG_TASK_IO_ACCOUNTING":"y",
 })
 active={k:v for k,v in deps.items() if k in symbols}
@@ -182,6 +190,20 @@ for k in critical:
         sys.exit("Boot-critical config regressed: "+k)
 PY
 cp .config "$ART/kernel.config"
+# Record source-level evidence for the remaining seven absent symbols.
+# This is an inventory, not an assertion that replacement APIs are equivalent.
+{
+  echo '=== memfd ashmem compatibility ==='
+  grep -nE 'ASHMEM_GET_SIZE|ashmem_memfd_ioctl|MEMFD_ASHMEM_SHIM' mm/memfd-ashmem-shim.c mm/shmem.c mm/Kconfig
+  echo '=== scheduler, task and CPU accounting ==='
+  grep -nE 'config (SCHEDSTATS|TASKSTATS|TASK_DELAY_ACCT|CPU_FREQ_STAT|TASK_XACCT|TASK_IO_ACCOUNTING)\b' init/Kconfig kernel/sched/Kconfig drivers/cpufreq/Kconfig 2>/dev/null || :
+  echo '=== dm and fs encryption ==='
+  grep -nE 'config (DM_CRYPT|DM_DEFAULT_KEY|BLK_INLINE_ENCRYPTION|FS_ENCRYPTION|DM_INLINECRYPT)\b' drivers/md/Kconfig block/Kconfig fs/crypto/Kconfig 2>/dev/null || :
+  echo '=== conntrack protocol dispatch ==='
+  grep -nE 'IPPROTO_(DCCP|UDPLITE)|nf_conntrack_l4proto_generic' net/netfilter/nf_conntrack_proto.c net/netfilter/nf_conntrack_core.c 2>/dev/null || :
+  echo '=== actual selected features ==='
+  grep -E '^CONFIG_(MEMFD_ASHMEM_SHIM|MEMFD_CREATE|SHMEM|CPU_FREQ_STAT|TASKSTATS|TASK_DELAY_ACCT|SCHEDSTATS|DM_CRYPT|FS_ENCRYPTION|PM_AUTOSLEEP)=' .config
+} | tee "$ART/fcm-source-evidence.txt"
 unset LDFLAGS
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs
 make modules_install INSTALL_MOD_PATH="$ART/modules" INSTALL_MOD_STRIP=1

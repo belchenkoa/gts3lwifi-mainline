@@ -1,0 +1,29 @@
+name: Mainline T825 current FCM audit
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-fcm-audit.yml'
+      - 'scripts/ci/audit-current-fcm.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script
+        run: bash -n scripts/ci/audit-current-fcm.sh
+      - name: Check latest vendor against actual Android 16 matrices
+        run: bash scripts/ci/audit-current-fcm.sh
+      - name: Record local artifact path
+        if: always()
+        run: echo "Local artifacts $HOME/android/mainline/artifacts/fcm-audit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_STEP_SUMMARY"

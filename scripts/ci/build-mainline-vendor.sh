@@ -17,39 +17,145 @@ flock -n 9 || { echo "Another vendor build owns the local lock"; exit 75; }
 SYNC_MODE="${VENDOR_SYNC_MODE:-cached}"
 BASELINE="$BASE/artifacts/vendor-47423649196-1"
 case "$SYNC_MODE" in cached|full) ;; *) echo "Invalid sync mode"; exit 2;; esac
+# Only reclaim old CI-owned build workers for this exact checkout. Unknown
+# or manually started workers are reported and block the build, not killed.
+export VENDOR_CHECKOUT="$AOSP"
+export VENDOR_STAGE_TOKEN="gts3-vendor-$ID-$"
+export VENDOR_MIN_AVAILABLE_MIB="${VENDOR_MIN_AVAILABLE_MIB:-8192}"
+PREFLIGHT="$ART/process-preflight.py"
+cat > "$PREFLIGHT" <<'PY'
+import os, sys, time, signal
+from pathlib import Path
+root=Path(os.environ["VENDOR_CHECKOUT"]).resolve()
+uid=os.getuid()
+names={"soong_build","soong_ui","ninja","ckati","kati","bpglob","microfactory"}
+def under(p):
+    try: return os.path.commonpath([str(root),str(p)])==str(root)
+    except ValueError: return False
+def scan():
+    found=[]
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit(): continue
+        try:
+            if p.stat().st_uid!=uid: continue
+            stat=(p/"stat").read_text().rsplit(")",1)[1].split()
+            if stat[0]=="Z": continue
+            comm=(p/"comm").read_text().strip()
+            if comm not in names: continue
+            cwd=Path(os.readlink(p/"cwd"))
+            exe=Path(os.readlink(p/"exe"))
+            if not (under(cwd) or under(exe)): continue
+            env=(p/"environ").read_bytes().split(b"\0")
+            e=dict(x.split(b"=",1) for x in env if b"=" in x)
+            token=e.get(b"VENDOR_STAGE_TOKEN",b"").decode(errors="replace")
+            # Only a token from our guarded vendor stage and matching checkout
+            # authorizes cleanup. Legacy jobs without token require manual review.
+            owned=token.startswith("gts3-vendor-") and token!=os.environ["VENDOR_STAGE_TOKEN"] and e.get(b"VENDOR_CHECKOUT")==os.fsencode(root)
+            found.append((int(p.name),stat[19],comm,owned))
+        except (OSError,ValueError,IndexError): continue
+    return found
+def send(item,sig):
+    pid,start,comm,owned=item
+    try:
+        # pidfd prevents signaling a recycled PID; fail closed if unavailable.
+        fd=os.pidfd_open(pid)
+        try:
+            if (Path("/proc")/str(pid)/"stat").read_text().rsplit(")",1)[1].split()[19]!=start:return
+            signal.pidfd_send_signal(fd,sig)
+        finally: os.close(fd)
+    except ProcessLookupError: pass
+    except FileNotFoundError: pass
+found=scan()
+for item in found: print("Existing build worker:",item,flush=True)
+if any(not x[3] for x in found):
+    sys.exit("Unverified build workers exist: stop them manually before retry")
+if found:
+    for x in found: send(x,signal.SIGTERM)
+    time.sleep(10)
+    remaining=scan()
+    if any(not x[3] for x in remaining):sys.exit("Unverified worker appeared during cleanup")
+    for x in remaining: send(x,signal.SIGKILL)
+    time.sleep(3)
+    if scan():sys.exit("Build workers remain after cleanup")
+# Let the OS reclaim released pages; never drop caches or disable swap.
+limit=int(os.environ["VENDOR_MIN_AVAILABLE_MIB"])*1024
+for attempt in range(13):
+    values=dict((l.split(":")[0],int(l.split()[1])) for l in Path("/proc/meminfo").read_text().splitlines() if ":" in l)
+    available=values["MemAvailable"]
+    print("Memory available MiB:",available//1024,"minimum:",limit//1024,flush=True)
+    if available>=limit:break
+    if attempt==12:sys.exit("Insufficient available RAM before build")
+    time.sleep(5)
+PY
+/usr/bin/python3 -u "$PREFLIGHT"
 WATCH="$ART/watch-stage.py"
 cat > "$WATCH" <<'PY'
-import os, sys, time, subprocess, selectors, signal, shutil
+import os, sys, time, subprocess, selectors, signal, shutil, ctypes
 from pathlib import Path
 name, hard, quiet, log, *cmd = sys.argv[1:]
 hard, quiet = int(hard)*60, int(quiet)*60
 start = last = report = time.monotonic()
+# Become a subreaper so detached descendants remain attributable to this stage.
+if ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)!=0:
+    raise OSError(ctypes.get_errno(),"PR_SET_CHILD_SUBREAPER")
+stopping=False
 def diagnostic(reason):
-    print("\\n[watchdog] "+name+" "+reason, flush=True)
+    print("\n[watchdog] "+name+" "+reason, flush=True)
     for args in (["free","-h"],["df","-h","."],["df","-i","."],
                  ["ps","-eo","pid,ppid,stat,etime,time,pcpu,pmem,wchan:24,comm","--sort=-pcpu"]):
         try:
             p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=15)
-            print("\\n".join(p.stdout.splitlines()[:22]),flush=True)
+            print("\n".join(p.stdout.splitlines()[:22]),flush=True)
         except Exception as e: print("diagnostic failed:",e,flush=True)
     for f in ("/proc/pressure/cpu","/proc/pressure/memory","/proc/pressure/io"):
         try: print(f,Path(f).read_text().strip(),flush=True)
         except OSError: pass
     print("[watchdog] elapsed=%ds output_idle=%ds"%(time.monotonic()-start,time.monotonic()-last),flush=True)
+def descendants():
+    parents={}
+    for q in Path("/proc").iterdir():
+        if not q.name.isdigit():continue
+        try:
+            fields=(q/"stat").read_text().rsplit(")",1)[1].split()
+            if fields[0]!="Z":parents[int(q.name)]=(int(fields[1]),fields[19])
+        except (OSError,IndexError,ValueError):pass
+    ids={os.getpid()}
+    while True:
+        new={pid for pid,(ppid,_) in parents.items() if ppid in ids}-ids
+        if not new:break
+        ids.update(new)
+    return [(pid,parents[pid][1]) for pid in ids if pid!=os.getpid() and pid in parents]
+def signal_descendants(sig):
+    for pid,starttime in descendants():
+        try:
+            fd=os.pidfd_open(pid)
+            try:
+                if (Path("/proc")/str(pid)/"stat").read_text().rsplit(")",1)[1].split()[19]==starttime:
+                    signal.pidfd_send_signal(fd,sig)
+            finally:os.close(fd)
+        except (ProcessLookupError,FileNotFoundError):pass
 def stop():
-    for sig in (signal.SIGTERM,signal.SIGKILL):
-        try: os.killpg(p.pid,sig)
-        except ProcessLookupError: break
-        if sig==signal.SIGTERM:
-            try: p.wait(timeout=20)
-            except subprocess.TimeoutExpired: pass
-    p.wait()
+    global stopping
+    if stopping:return
+    stopping=True
+    for sig,seconds in ((signal.SIGTERM,8),(signal.SIGKILL,5)):
+        try:os.killpg(p.pid,sig)
+        except ProcessLookupError:pass
+        signal_descendants(sig)
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline and (p.poll() is None or descendants()):
+            time.sleep(.25)
+            if sig==signal.SIGKILL:signal_descendants(sig)
+    if p.poll() is None or descendants():
+        print("[watchdog] residual processes remain; next preflight must block or reclaim",flush=True)
+    try:p.wait(timeout=1)
+    except subprocess.TimeoutExpired:pass
 def interrupted(signum,frame):
     stop()
     raise SystemExit(128+signum)
 p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
-signal.signal(signal.SIGTERM,interrupted)
-signal.signal(signal.SIGINT,interrupted)
+for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):
+    signal.signal(sig,interrupted)
 sel=selectors.DefaultSelector()
 sel.register(p.stdout,selectors.EVENT_READ)
 diagnostic("started")
@@ -75,11 +181,18 @@ try:
                 diagnostic(reason); stop(); sys.exit(124)
         sys.exit(p.wait())
 finally:
-    if p.poll() is None: stop()
+    if p.poll() is None or descendants(): stop()
 PY
 guarded() {
   local stage="$1" hard="$2" idle="$3"; shift 3
-  /usr/bin/python3 -u "$WATCH" "$stage" "$hard" "$idle" "$ART/$stage.log" "$@"
+  /usr/bin/python3 -u "$WATCH" "$stage" "$hard" "$idle" "$ART/$stage.log" "$@" &
+  local watcher_pid=$!
+  trap 'kill -TERM "$watcher_pid" 2>/dev/null || :; wait "$watcher_pid" || :; exit 143' TERM HUP
+  trap 'kill -INT "$watcher_pid" 2>/dev/null || :; wait "$watcher_pid" || :; exit 130' INT
+  local rc=0
+  wait "$watcher_pid" || rc=$?
+  trap - TERM HUP INT
+  return "$rc"
 }
 
 TOOLS="$BASE/vendor-tools"
@@ -239,6 +352,7 @@ PATH="$TOOLS/bin:/usr/bin:/usr/local/bin:$PATH" meson --version
 # AOSP envsetup is isolated to each guarded stage. First compile the new
 # HAL; don't run vendorimage if its actual generated AIDL contract fails.
 export BUILD_JOBS="${BUILD_JOBS:-4}"
+/usr/bin/python3 -u "$PREFLIGHT"
 guarded thermal-compile 90 30 bash -c '
   set -e
   source build/envsetup.sh
@@ -246,6 +360,7 @@ guarded thermal-compile 90 30 bash -c '
   m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
 '
 test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
+/usr/bin/python3 -u "$PREFLIGHT"
 guarded vendorimage 180 45 bash -c '
   set -e
   source build/envsetup.sh

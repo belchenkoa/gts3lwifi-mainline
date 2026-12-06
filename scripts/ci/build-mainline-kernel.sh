@@ -96,6 +96,27 @@ deps={"CONFIG_EXPERT":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y"
       "CONFIG_MD":"y","CONFIG_BLK_DEV_DM":"y","CONFIG_CRYPTO":"y",
       "CONFIG_HID":"y","CONFIG_INPUT":"y","CONFIG_USB_GADGET":"y",
       "CONFIG_SOUND":"y","CONFIG_SND":"y"}
+# Second pass: legacy xtables/IP tables parent tristates, traffic shaping,
+# HID and scheduler dependencies. Only symbols present in this tree are used.
+deps.update({
+    "CONFIG_NETFILTER_XTABLES":"y","CONFIG_NETFILTER_XTABLES_LEGACY":"y",
+    "CONFIG_IP_NF_IPTABLES":"y","CONFIG_IP_NF_IPTABLES_LEGACY":"y",
+    "CONFIG_IP6_NF_IPTABLES":"y","CONFIG_IP6_NF_IPTABLES_LEGACY":"y",
+    "CONFIG_NETFILTER_XT_MATCH_SOCKET":"y","CONFIG_NETFILTER_XT_MATCH_POLICY":"y",
+    "CONFIG_NETFILTER_XT_TARGET_CT":"y","CONFIG_NF_CONNTRACK":"y",
+    "CONFIG_NF_CONNTRACK_EVENTS":"y","CONFIG_NF_CONNTRACK_ZONES":"y",
+    "CONFIG_NF_NAT":"y","CONFIG_NETFILTER_NETLINK":"y",
+    "CONFIG_NETFILTER_NETLINK_LOG":"y","CONFIG_NETFILTER_NETLINK_QUEUE":"y",
+    "CONFIG_NF_DEFRAG_IPV4":"y","CONFIG_NF_DEFRAG_IPV6":"y",
+    "CONFIG_NETFILTER_XT_TARGET_TPROXY":"y","CONFIG_NF_TPROXY_IPV4":"y",
+    "CONFIG_NF_TPROXY_IPV6":"y","CONFIG_NET_SCH_INGRESS":"y",
+    "CONFIG_NETDEVICES":"y","CONFIG_NET_CORE":"y","CONFIG_NET_ACT_MIRRED":"y",
+    "CONFIG_HID":"y","CONFIG_HID_BATTERY_STRENGTH":"y","CONFIG_INPUT_FF_MEMLESS":"y",
+    "CONFIG_LEDS_CLASS":"y","CONFIG_NEW_LEDS":"y","CONFIG_LEDS_CLASS_MULTICOLOR":"y",
+    "CONFIG_DEBUG_KERNEL":"y","CONFIG_SCHEDSTATS":"y","CONFIG_CPU_FREQ":"y",
+    "CONFIG_MEMFD_CREATE":"y","CONFIG_TASKSTATS":"y","CONFIG_TASK_DELAY_ACCT":"y",
+    "CONFIG_TASK_XACCT":"y","CONFIG_TASK_IO_ACCOUNTING":"y",
+})
 active={k:v for k,v in deps.items() if k in symbols}
 active.update({k:v for k,v in requested.items() if k in symbols and k not in hold})
 def fragment(d):
@@ -109,6 +130,30 @@ print("Deferred platform-sensitive settings:",len(hold & requested.keys()))
 PY
 scripts/kconfig/merge_config.sh -m .config "$ART/fcm-effective-request.config"
 make olddefconfig
+# Save actual Kconfig definitions and nearby constraints for unresolved
+# requests; do not pretend old Android ABI symbols have equivalents.
+python3 - "$ROOT/scripts/ci/kernel-fcm-request.config" "$ART" <<'PY'
+import re,sys,pathlib
+req,art=map(pathlib.Path,sys.argv[1:])
+keys=set(re.findall(r"CONFIG_([A-Z0-9_]+)",req.read_text()))
+cfg=pathlib.Path(".config").read_text().splitlines()
+resolved=dict(l.split("=",1) for l in cfg if l.startswith("CONFIG_") and "=" in l)
+want={m.group(1):m.group(2) for m in re.finditer(r"^CONFIG_(\w+)=(y|m|n)$",req.read_text(),re.M)}
+pending={k for k in keys if k in want and resolved.get("CONFIG_"+k)!=want[k]}
+out=[]
+for p in pathlib.Path(".").rglob("Kconfig*"):
+    if not p.is_file():continue
+    lines=p.read_text(errors="replace").splitlines()
+    for i,line in enumerate(lines):
+        m=re.fullmatch(r"\s*(?:menuconfig|config)\s+([A-Z0-9_]+)\s*",line)
+        if m and m.group(1) in pending:
+            end=i+1
+            while end<len(lines) and not re.match(r"^\s*(?:menuconfig|config|endmenu|endif|choice|endchoice)\b",lines[end]):
+                end+=1
+            out.append(str(p)+":"+str(i+1)+"\n"+"\n".join(lines[i:end]))
+(art/"fcm-unresolved-kconfig-definitions.txt").write_text("\n\n".join(out)+"\n")
+print("Unresolved Kconfig definitions recorded:",len(out))
+PY
 python3 - "$ROOT/scripts/ci/kernel-fcm-request.config" "$ART" <<'PY'
 import pathlib,re,sys
 req,art=map(pathlib.Path,sys.argv[1:])

@@ -9,6 +9,79 @@ ART="$BASE/artifacts/vendor-$ID"
 mkdir -p "$ART" "$BASE/logs" "$AOSP"
 exec > >(tee "$BASE/logs/vendor-$ID.log" "$ART/build.log") 2>&1
 trap 'rc=$?; echo "Vendor build exit: $rc"; exit "$rc"' EXIT
+# Local lock is an additional guard against concurrent manual or CI builds.
+exec 9>"$BASE/vendor-build.lock"
+flock -n 9 || { echo "Another vendor build owns the local lock"; exit 75; }
+# Thermal migration uses the last successful source manifest. Full sync is
+# still available explicitly: VENDOR_SYNC_MODE=full.
+SYNC_MODE="${VENDOR_SYNC_MODE:-cached}"
+BASELINE="$BASE/artifacts/vendor-47423649196-1"
+case "$SYNC_MODE" in cached|full) ;; *) echo "Invalid sync mode"; exit 2;; esac
+WATCH="$ART/watch-stage.py"
+cat > "$WATCH" <<'PY'
+import os, sys, time, subprocess, selectors, signal, shutil
+from pathlib import Path
+name, hard, quiet, log, *cmd = sys.argv[1:]
+hard, quiet = int(hard)*60, int(quiet)*60
+start = last = report = time.monotonic()
+def diagnostic(reason):
+    print("\\n[watchdog] "+name+" "+reason, flush=True)
+    for args in (["free","-h"],["df","-h","."],["df","-i","."],
+                 ["ps","-eo","pid,ppid,stat,etime,time,pcpu,pmem,wchan:24,comm","--sort=-pcpu"]):
+        try:
+            p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=15)
+            print("\\n".join(p.stdout.splitlines()[:22]),flush=True)
+        except Exception as e: print("diagnostic failed:",e,flush=True)
+    for f in ("/proc/pressure/cpu","/proc/pressure/memory","/proc/pressure/io"):
+        try: print(f,Path(f).read_text().strip(),flush=True)
+        except OSError: pass
+    print("[watchdog] elapsed=%ds output_idle=%ds"%(time.monotonic()-start,time.monotonic()-last),flush=True)
+def stop():
+    for sig in (signal.SIGTERM,signal.SIGKILL):
+        try: os.killpg(p.pid,sig)
+        except ProcessLookupError: break
+        if sig==signal.SIGTERM:
+            try: p.wait(timeout=20)
+            except subprocess.TimeoutExpired: pass
+    p.wait()
+def interrupted(signum,frame):
+    stop()
+    raise SystemExit(128+signum)
+p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
+signal.signal(signal.SIGTERM,interrupted)
+signal.signal(signal.SIGINT,interrupted)
+sel=selectors.DefaultSelector()
+sel.register(p.stdout,selectors.EVENT_READ)
+diagnostic("started")
+try:
+    with open(log,"wb") as f:
+        while True:
+            for key,_ in sel.select(2):
+                data=os.read(key.fd,65536)
+                if data:
+                    last=time.monotonic()
+                    f.write(data); f.flush()
+                    sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
+                else: sel.unregister(key.fileobj)
+            now=time.monotonic()
+            if p.poll() is not None and not sel.get_map(): break
+            if now-report>=120:
+                diagnostic("heartbeat"); report=time.monotonic()
+            reason=None
+            if now-start>=hard: reason="hard timeout"
+            elif now-last>=quiet: reason="no stage output"
+            elif shutil.disk_usage(".").free<20*1024**3: reason="guest free disk below 20 GiB"
+            if reason:
+                diagnostic(reason); stop(); sys.exit(124)
+        sys.exit(p.wait())
+finally:
+    if p.poll() is None: stop()
+PY
+guarded() {
+  local stage="$1" hard="$2" idle="$3"; shift 3
+  /usr/bin/python3 -u "$WATCH" "$stage" "$hard" "$idle" "$ART/$stage.log" "$@"
+}
+
 TOOLS="$BASE/vendor-tools"
 REQ="$ROOT/scripts/ci/vendor-requirements.txt"
 export PATH="$TOOLS/bin:$HOME/bin:/usr/bin:/bin:$PATH"
@@ -69,8 +142,21 @@ if [[ ! -f "$BASE/host-storage-approved" ]]; then
   exit 2
 fi
 cd "$AOSP"
+if [[ "$SYNC_MODE" == cached ]]; then
+  echo "Using cached AOSP checkout; no repo init or network sync"
+  test -s "$BASELINE/resolved-manifest.xml"
+  test -s "$BASELINE/local-manifest.xml"
+  (cd "$BASELINE"; sha256sum -c SHA256SUMS)
+  cmp "$ART/local-manifest.xml" "$BASELINE/local-manifest.xml"
+  cmp "$ART/local-manifest.xml" .repo/local_manifests/gts3.xml
+  guarded cached-manifest 15 10 repo manifest -r -o "$ART/resolved-manifest.xml"
+  cmp "$ART/resolved-manifest.xml" "$BASELINE/resolved-manifest.xml" || {
+    echo "Cached checkout revisions differ from successful baseline; use explicit full sync after review."
+    exit 2
+  }
+else
 echo "Initializing AOSP manifest: $(date -Is)"
-repo init -u https://android.googlesource.com/platform/manifest -b android-15.0.0_r36 --depth=1
+guarded repo-init 30 15 repo init -u https://android.googlesource.com/platform/manifest -b android-15.0.0_r36 --depth=1
 mkdir -p .repo/local_manifests
 cp "$ART/local-manifest.xml" .repo/local_manifests/gts3.xml
 echo "::group::AOSP source synchronization"
@@ -82,7 +168,8 @@ export GIT_HTTP_LOW_SPEED_TIME=180
 # Only repair the specific metadata mismatch, and only on the dedicated
 # build checkout. Preserve any checked-out files before forcing the repair.
 migration_log="$ART/libcamera-migration.log"
-if ! repo sync -c -j1 --no-tags --verbose vendor/camera/libcamera > "$migration_log" 2>&1; then
+if ! guarded libcamera-sync 60 30 repo sync -c -j1 --no-tags --verbose vendor/camera/libcamera; then
+  cp "$ART/libcamera-sync.log" "$migration_log"
   cat "$migration_log"
   if grep -Fq -- '--force-sync not enabled' "$migration_log"; then
     backup="$ART/libcamera-before-migration"
@@ -94,17 +181,17 @@ if ! repo sync -c -j1 --no-tags --verbose vendor/camera/libcamera > "$migration_
       cp -a .repo/projects/vendor/camera/libcamera.git "$backup/project.git"
     fi
     echo "Repairing libcamera project metadata only; backup: $backup"
-    repo sync -c -j1 --no-tags --verbose --force-sync vendor/camera/libcamera
+    guarded libcamera-repair 60 30 repo sync -c -j1 --no-tags --verbose --force-sync vendor/camera/libcamera
   else
     echo "Targeted sync failed for another reason; continuing with bounded full-sync retries."
   fi
 else
-  cat "$migration_log"
+  cp "$ART/libcamera-sync.log" "$migration_log"
 fi
 sync_ok=0
 for attempt in 1 2 3; do
   echo "Source sync attempt $attempt/3: $(date -Is)"
-  if repo sync -c -j"${SYNC_JOBS:-4}" --no-tags --verbose; then
+  if guarded "repo-sync-$attempt" 180 45 repo sync -c -j"${SYNC_JOBS:-4}" --no-tags --verbose; then
     sync_ok=1
     break
   fi
@@ -119,12 +206,13 @@ if [[ "$sync_ok" != 1 ]]; then
   exit 1
 fi
 echo "Source sync complete: $(date -Is)"
-repo manifest -r -o "$ART/resolved-manifest.xml"
+guarded resolved-manifest 15 10 repo manifest -r -o "$ART/resolved-manifest.xml"
+fi
 mkdir -p device/samsung/gts3
 rsync -a --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
 echo "Checking vendor patches: $(date -Is)"
-bash device/samsung/gts3/patches/apply.sh --check
-bash device/samsung/gts3/patches/apply.sh
+guarded patch-check 30 15 bash device/samsung/gts3/patches/apply.sh --check
+guarded patch-apply 30 15 bash device/samsung/gts3/patches/apply.sh
 # Mesa's Android makefile explicitly puts /usr/bin before the inherited PATH.
 # Patch only the known host-tool invocation, idempotently, in the build checkout.
 python3 - "$AOSP/external/mesa3d-upstream/android" "$TOOLS/bin" <<'PY'
@@ -148,13 +236,23 @@ if not count:
     sys.exit("Mesa host tool PATH invocation not found; inspect upstream makefile")
 PY
 PATH="$TOOLS/bin:/usr/bin:/usr/local/bin:$PATH" meson --version
-# AOSP envsetup is not nounset-safe.
-set +u
-source build/envsetup.sh
-lunch aosp_gts3-bp1a-userdebug
-echo "Building vendorimage: $(date -Is)"
-m -j"${BUILD_JOBS:-4}" vendorimage
-set -u
+# AOSP envsetup is isolated to each guarded stage. First compile the new
+# HAL; don't run vendorimage if its actual generated AIDL contract fails.
+export BUILD_JOBS="${BUILD_JOBS:-4}"
+guarded thermal-compile 90 30 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
+'
+test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
+guarded vendorimage 180 45 bash -c '
+  set -e
+  source build/envsetup.sh
+  lunch aosp_gts3-bp1a-userdebug
+  m -j"$BUILD_JOBS" vendorimage
+'
+
 test -s out/target/product/gts3/vendor.img
 cp out/target/product/gts3/vendor.img "$ART/vendor.img"
 (cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)

@@ -67,6 +67,75 @@ if [[ -x scripts/min-tool-version.sh ]]; then
 fi
 scripts/kconfig/merge_config.sh -m .config kernel/configs/gts3-android.config
 make olddefconfig
+cp .config "$ART/kernel-before-fcm.config"
+# Apply only actual Kconfig symbols. Preserve platform-specific suspend and
+# boot dependencies until their runtime behavior has been reviewed.
+python3 - "$ROOT/scripts/ci/kernel-fcm-request.config" "$ART" <<'PY'
+import pathlib,re,sys
+req,art=map(pathlib.Path,sys.argv[1:])
+symbols=set()
+for p in pathlib.Path(".").rglob("Kconfig*"):
+    if p.is_file():
+        for m in re.finditer(r"^\s*(?:menuconfig|config)\s+([A-Z0-9_]+)\s*$",p.read_text(errors="replace"),re.M):
+            symbols.add("CONFIG_"+m.group(1))
+requested={}
+for line in req.read_text().splitlines():
+    m=re.fullmatch(r"(CONFIG_\w+)=(y|m|n)",line)
+    if m:requested[m[1]]=m[2]
+    m=re.fullmatch(r"# (CONFIG_\w+) is not set",line)
+    if m:requested[m[1]]="n"
+assert len(requested)==124
+# PM_AUTOSLEEP is part of the existing mainline power design; disabling
+# before reviewing the Android suspend service could regress suspend.
+# NFS/FHANDLE/SYSVIPC are retained pending review of boot/debug dependencies.
+hold={"CONFIG_PM_AUTOSLEEP","CONFIG_NFS_FS","CONFIG_FHANDLE","CONFIG_SYSVIPC"}
+# These are dependency requests for existing symbols, not fake definitions.
+deps={"CONFIG_EXPERT":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y",
+      "CONFIG_NET_SCHED":"y","CONFIG_NET_CLS_ACT":"y","CONFIG_NET_EMATCH":"y",
+      "CONFIG_XFRM":"y","CONFIG_XFRM_USER":"y","CONFIG_INET":"y","CONFIG_IPV6":"y",
+      "CONFIG_MD":"y","CONFIG_BLK_DEV_DM":"y","CONFIG_CRYPTO":"y",
+      "CONFIG_HID":"y","CONFIG_INPUT":"y","CONFIG_USB_GADGET":"y",
+      "CONFIG_SOUND":"y","CONFIG_SND":"y"}
+active={k:v for k,v in deps.items() if k in symbols}
+active.update({k:v for k,v in requested.items() if k in symbols and k not in hold})
+def fragment(d):
+    return "".join((k+"="+v if v!="n" else "# "+k+" is not set")+"\n" for k,v in sorted(d.items()))
+(art/"fcm-effective-request.config").write_text(fragment(active))
+(art/"fcm-missing-symbols.txt").write_text("\n".join(sorted(set(requested)-symbols))+"\n")
+(art/"fcm-deferred-platform.txt").write_text("\n".join(sorted(hold & requested.keys()))+"\n")
+print("Existing requested symbols:",len(set(requested)&symbols))
+print("Absent symbols:",len(set(requested)-symbols))
+print("Deferred platform-sensitive settings:",len(hold & requested.keys()))
+PY
+scripts/kconfig/merge_config.sh -m .config "$ART/fcm-effective-request.config"
+make olddefconfig
+python3 - "$ROOT/scripts/ci/kernel-fcm-request.config" "$ART" <<'PY'
+import pathlib,re,sys
+req,art=map(pathlib.Path,sys.argv[1:])
+def parse(p):
+    d={}
+    for l in p.read_text().splitlines():
+        m=re.fullmatch(r"(CONFIG_\w+)=(.*)",l)
+        if m:d[m[1]]=m[2]
+        m=re.fullmatch(r"# (CONFIG_\w+) is not set",l)
+        if m:d[m[1]]="n"
+    return d
+want=parse(req)
+actual=parse(pathlib.Path(".config"))
+before=parse(art/"kernel-before-fcm.config")
+rows=[f"{k}: before={before.get(k,'absent')} requested={v} actual={actual.get(k,'absent')}" for k,v in want.items()]
+remaining=[row for row,(k,v) in zip(rows,want.items()) if actual.get(k,"absent")!=v and not (v=="n" and k not in actual)]
+(art/"fcm-config-resolution.txt").write_text("\n".join(rows)+"\n")
+(art/"fcm-config-remaining.txt").write_text("\n".join(remaining)+"\n")
+print("Resolved:",len(want)-len(remaining),"of",len(want))
+print("Remaining (not suppressed):",len(remaining))
+print("\n".join(remaining))
+# Preserve boot-critical capabilities and existing device support.
+critical=["CONFIG_ANDROID_BINDER_IPC","CONFIG_ANDROID_BINDERFS","CONFIG_SECURITY_SELINUX","CONFIG_EXT4_FS","CONFIG_BLK_DEV_LOOP","CONFIG_TMPFS","CONFIG_MODULES"]
+for k in critical:
+    if before.get(k) in ("y","m") and actual.get(k) not in ("y","m"):
+        sys.exit("Boot-critical config regressed: "+k)
+PY
 cp .config "$ART/kernel.config"
 unset LDFLAGS
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs

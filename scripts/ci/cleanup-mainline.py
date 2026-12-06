@@ -51,6 +51,21 @@ if mode == "prior":
         for p in paths:
             if re.fullmatch(re.escape(prefix)+r"[A-Za-z0-9]{6}",str(p.relative_to(base))):
                 remove(p)
+    # Reclaim older successful kernel workspaces in future runs too.
+    # Preserve the newest verified source workspace for source-level review.
+    candidates=[]
+    for p in (base/"kernel").glob("build-*"):
+        m=re.fullmatch(r"build-(\d+-\d+)\.[A-Za-z0-9]{6}",p.name)
+        if not m or p.is_symlink() or not p.is_dir():continue
+        aid=m.group(1)
+        artifact=base/"artifacts"/("kernel-"+aid)
+        log=base/"logs"/("kernel-"+aid+".log")
+        if not (artifact/"SHA256SUMS").is_file() or not log.is_file():continue
+        if not re.search(r"^Build exit: 0; workspace: "+re.escape(str(p))+r"$",log.read_text(errors="replace"),re.M):continue
+        candidates.append((tuple(map(int,aid.split("-"))),p,artifact))
+    for _,p,artifact in sorted(candidates,reverse=True)[1:]:
+        verify(artifact)
+        remove(p)
     # FCM audit scratch is reproducible and logs/matrices retained. Only
     # known completed runs, not arbitrary failed or active directories.
     for id in ("47630253681-1","47636973500-1"):

@@ -212,6 +212,26 @@ guarded() {
   return "$rc"
 }
 
+# Validate embedded Python before touching the checkout or starting stages.
+bash -n "$ROOT/scripts/ci/build-mainline-vendor.sh"
+/usr/bin/python3 - "$ROOT/scripts/ci/build-mainline-vendor.sh" <<'PY'
+import sys,ast
+from pathlib import Path
+lines=Path(sys.argv[1]).read_text().splitlines()
+start=None
+count=0
+for i,line in enumerate(lines):
+    if start is None and "<<'PY'" in line and not line.lstrip().startswith("#"):
+        start=i+1
+    elif start is not None and line=="PY":
+        ast.parse("\n".join(lines[start:i]),filename=f"embedded-python:{start+1}")
+        count+=1
+        start=None
+if start is not None or count<6:
+    sys.exit("Embedded Python validation incomplete")
+print("Embedded Python blocks validated:",count)
+PY
+
 TOOLS="$BASE/vendor-tools"
 REQ="$ROOT/scripts/ci/vendor-requirements.txt"
 export PATH="$TOOLS/bin:$HOME/bin:/usr/bin:/bin:$PATH"
@@ -375,7 +395,7 @@ export GOMEMLIMIT=16GiB GOGC=40 GOMAXPROCS=4
 export BUILD_JOBS="${BUILD_JOBS:-4}"
 if (( BUILD_JOBS > 2 )); then BUILD_JOBS=2; fi
 /usr/bin/python3 - "$AOSP/build/soong/cmd/soong_build/main.go" "$ART" <<'PY'
-import re,sys,hashlib
+import sys,hashlib
 from pathlib import Path
 p,art=Path(sys.argv[1]),Path(sys.argv[2])
 s=p.read_text()
@@ -385,80 +405,15 @@ block='''func main() {
     runtime.GOMAXPROCS(4)
     debug.SetGCPercent(40)
     debug.SetMemoryLimit(16 * 1024 * 1024 * 1024)
-    fmt.Fprintln(os.Stderr, "[gts3-soong] GOMAXPROCS=4 GOGC=40 GOMEMLIMIT=16GiB")
+    println("[gts3-soong] GOMAXPROCS=4 GOGC=40 GOMEMLIMIT=16GiB")
 '''
 if marker not in s:
     if s.count("func main() {")!=1 or s.count("import (")!=1:
         sys.exit("Unexpected soong_build source; inspect before tuning")
     (art/"soong-main.original.go").write_text(s)
     for pkg in ("runtime","runtime/debug"):
-        if not re.search(r'^\s*(?:\w+\s+)?"'+re.escape(pkg)+r'"\s*
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded thermal-compile 120 45 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
-'
-test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded vendorimage 180 45 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" vendorimage
-'
-
-test -s out/target/product/gts3/vendor.img
-cp out/target/product/gts3/vendor.img "$ART/vendor.img"
-(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
-echo "Raw vendor artifacts: $ART"
-,s,re.M):
+        if not any(line.strip()=='"'+pkg+'"' for line in s.splitlines()):
             s=s.replace("import (","import (\n\t\""+pkg+"\"",1)
-    if not re.search(r'^\s*"fmt"\s*
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded thermal-compile 90 30 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
-'
-test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded vendorimage 180 45 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" vendorimage
-'
-
-test -s out/target/product/gts3/vendor.img
-cp out/target/product/gts3/vendor.img "$ART/vendor.img"
-(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
-echo "Raw vendor artifacts: $ART"
-,s,re.M) or not re.search(r'^\s*"os"\s*
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded thermal-compile 90 30 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" android.hardware.thermal-service.gts3
-'
-test -s out/target/product/gts3/vendor/bin/hw/android.hardware.thermal-service.gts3
-/usr/bin/python3 -u "$PREFLIGHT"
-guarded vendorimage 180 45 bash -c '
-  set -e
-  source build/envsetup.sh
-  lunch aosp_gts3-bp1a-userdebug
-  m -j"$BUILD_JOBS" vendorimage
-'
-
-test -s out/target/product/gts3/vendor.img
-cp out/target/product/gts3/vendor.img "$ART/vendor.img"
-(cd "$ART"; sha256sum vendor.img resolved-manifest.xml local-manifest.xml source-commit.txt > SHA256SUMS)
-echo "Raw vendor artifacts: $ART"
-,s,re.M):
-        sys.exit("Unexpected fmt/os imports")
     s=s.replace("func main() {",block,1)
     p.write_text(s)
 elif block not in s:
@@ -468,7 +423,7 @@ print("Soong source tuning SHA256:",hashlib.sha256(s.encode()).hexdigest())
 PY
 echo "Build tuning: GOMEMLIMIT=$GOMEMLIMIT GOGC=$GOGC GOMAXPROCS=$GOMAXPROCS BUILD_JOBS=$BUILD_JOBS"
 /usr/bin/python3 -u "$PREFLIGHT"
-guarded thermal-compile 90 30 bash -c '
+guarded thermal-compile 120 45 bash -c '
   set -e
   source build/envsetup.sh
   lunch aosp_gts3-bp1a-userdebug

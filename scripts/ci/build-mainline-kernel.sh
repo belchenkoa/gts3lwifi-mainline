@@ -105,6 +105,82 @@ PY
 
 # Integrate the original Android metadata encryption target with verified common FScrypt merge callers; no fake Kconfig.
 python3 "$ROOT/scripts/ci/apply-ack-dm-default-key.py" "$ART"
+# Adapt the four actual compiler failures from run 47830121428.
+python3 - "$ART" <<'PY'
+import pathlib,re,sys
+art=pathlib.Path(sys.argv[1])
+p=pathlib.Path("drivers/md/dm-default-key.c")
+s=p.read_text()
+h=pathlib.Path("include/linux/blk-crypto.h").read_text()
+if "BLK_CRYPTO_KEY_TYPE_RAW" not in h or "BLK_CRYPTO_KEY_TYPE_STANDARD" in h:
+    sys.exit("Unexpected block key type API")
+if "BLK_CRYPTO_KEY_TYPE_STANDARD" not in s:sys.exit("Missing original standard key type")
+s=s.replace("BLK_CRYPTO_KEY_TYPE_STANDARD","BLK_CRYPTO_KEY_TYPE_RAW")
+# Locate the actual declaration rather than guessing header ownership.
+headers=[q for q in pathlib.Path("include/linux").rglob("*.h")
+         if re.search(r"\bint\s+hex2bin\s*\(",q.read_text(errors="replace"))]
+if len(headers)!=1:sys.exit("Unexpected hex2bin declaration: "+str(headers))
+inc="#include <"+str(headers[0].relative_to("include"))+">\n"
+if inc not in s:
+    m=re.search(r"^#include ",s,re.M)
+    if not m:sys.exit("Missing driver include block")
+    s=s[:m.start()]+inc+s[m.start():]
+# Inspect the actual new flags API and its existing callers. Zero means
+# no optional key flags; retain the original cipher, DUN and sector size.
+if not re.search(r"int blk_crypto_init_key\([^;]+unsigned int data_unit_size,\s*int flags\);",h,re.S):
+    sys.exit("Unexpected blk_crypto_init_key declaration")
+m=re.search(r"(blk_crypto_init_key\(&dkc->key,\s*raw_key,\s*raw_key_size,\s*dkc->key_type,\s*cipher->mode_num,\s*dun_bytes,\s*dkc->sector_size)\);",s)
+if not m:sys.exit("Unexpected original key initialization")
+s=s[:m.start()]+m[1]+", 0);"+s[m.end():]
+# Use the in-tree linear target as the reference for the changed ioctl
+# contract, including partition validation and the forward decision.
+linear=pathlib.Path("drivers/md/dm-linear.c").read_text()
+m=re.search(r"^static int linear_prepare_ioctl\([\s\S]*?\n\}",linear,re.M)
+old=re.search(r"^static int default_key_prepare_ioctl\([\s\S]*?\n\}",s,re.M)
+if not m or not old:sys.exit("Missing ioctl reference implementation")
+print("=== Original DM ioctl ===\n"+old[0],flush=True)
+print("=== Current linear ioctl contract ===\n"+m[0],flush=True)
+# Retain the original target's device and offset expressions. Transform
+# only if the new reference uses the same legacy geometry test.
+ref=m[0]
+if not re.search(r"bool\s*\*\s*forward",ref):sys.exit("Unexpected ioctl reference signature")
+if not re.search(r"return\s+1\s*;",old[0]) or not re.search(r"return\s+0\s*;",old[0]):
+    sys.exit("Unexpected original ioctl return convention")
+# Both original and reference must explicitly guard whole-device forwarding.
+# The new API's semantics are taken directly from the reference, not inferred
+# from pointer compatibility alone.
+body=old[0]
+sig=re.search(r"^static int default_key_prepare_ioctl\([^{}]+\)",body,re.M)
+newsig=re.search(r"^static int linear_prepare_ioctl\([^{}]+\)",ref,re.M)
+if not sig or not newsig:sys.exit("Unexpected ioctl signatures")
+# Only accept the standard reference convention: forward=false on partial
+# mapping, forward=true on full mapping, return zero (or legacy partition
+# validation return retained by the reference).
+if re.search(r"\*forward\s*=\s*false\s*;",ref) and re.search(r"\*forward\s*=\s*true\s*;",ref):
+    # Reuse exact linear logic by replacing only verified target fields.
+    # Require source geometry to match the original default-key function.
+    pattern=r"if\s*\(([^{}]+?)\)\s*\n\s*return 1;"
+    geom=re.search(pattern,body)
+    if not geom:sys.exit("Unknown default-key geometry check")
+    # Keep partial-device return convention if reference does so; otherwise
+    # use the same return used by reference for its false branch.
+    if not re.search(r"\*forward\s*=\s*false;\s*return\s+1;",ref):
+        sys.exit("New ioctl forwarding requires further semantic review")
+    body=body.replace(sig[0],newsig[0].replace("linear_prepare_ioctl","default_key_prepare_ioctl"),1)
+    body=body.replace("return 1;","{ *forward = false; return 1; }",1)
+    body=body.replace("return 0;","*forward = true;\n\treturn 0;",1)
+else:
+    # Common modern linear convention: initialize *forward=true only
+    # for the whole-device mapping and otherwise return 1 for validation.
+    if not re.search(r"\*forward\s*=\s*true\s*;",ref) or not re.search(r"return\s+1\s*;",ref):
+        sys.exit("New ioctl forwarding requires further semantic review")
+    body=body.replace(sig[0],newsig[0].replace("linear_prepare_ioctl","default_key_prepare_ioctl"),1)
+    body=body.replace("return 0;","*forward = true;\n\treturn 0;",1)
+s=s[:old.start()]+body+s[old.end():]
+p.write_text(s)
+(art/"dm-api-port.txt").write_text("Raw key enum; hex2bin declaration "+str(headers[0])+"; explicit zero optional key flags; ioctl adaptation checked against in-tree linear target.\n"+ref+"\n"+body+"\n")
+PY
+
 cp "$RECIPE/${SOURCES[1]}" .config
 export ARCH=arm64 LLVM=1
 clang --version
@@ -292,6 +368,10 @@ cp .config "$ART/kernel.config"
   grep -E '^CONFIG_(MEMFD_ASHMEM_SHIM|MEMFD_CREATE|SHMEM|CPU_FREQ_STAT|TASKSTATS|TASK_DELAY_ACCT|SCHEDSTATS|DM_CRYPT|FS_ENCRYPTION|PM_AUTOSLEEP)=' .config
 } | tee "$ART/fcm-source-evidence.txt"
 unset LDFLAGS
+# Fail early on the modified translation units before compiling the full tree.
+echo "=== Focused port compile gate ==="
+make -j"${BUILD_JOBS:-6}" drivers/md/dm-default-key.o block/bio.o block/blk-crypto-fallback.o fs/crypto/block.o fs/f2fs/data.o drivers/misc/uid_sys_stats.o drivers/cpufreq/cpufreq_times.o
+echo "=== Focused port compile gate passed ==="
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs
 test -s drivers/md/dm-default-key.o
 make modules_install INSTALL_MOD_PATH="$ART/modules" INSTALL_MOD_STRIP=1

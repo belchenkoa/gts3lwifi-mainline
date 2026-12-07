@@ -65,6 +65,44 @@ done
 # Experimental accounting port, using verified ACK patches and reviewed context rebases from runs 47794240977 and 47797414025.
 # Failure preserves the new source and exact rejects; no invalid kernel is built.
 python3 "$ROOT/scripts/ci/apply-ack-accounting.py" "$ART"
+# Restore a sleepable direct exit hook rather than calling mutex-taking
+# UID accounting from a non-sleepable tracepoint callback.
+python3 - "$ART" <<'PY'
+import pathlib,re,sys
+art=pathlib.Path(sys.argv[1])
+p=pathlib.Path("drivers/misc/uid_sys_stats.c")
+e=pathlib.Path("kernel/exit.c")
+s=p.read_text()
+t=e.read_text()
+reg="profile_event_register(PROFILE_TASK_EXIT, &process_notifier_block);"
+if s.count(reg)!=1:sys.exit("Unexpected UID registration")
+m=re.search(r"static struct notifier_block process_notifier_block\s*=\s*\{\s*\.notifier_call\s*=\s*(\w+)\s*,?\s*\};",s)
+if not m:sys.exit("Unexpected notifier layout")
+fn=m[1]
+# Preserve original callback, including locking and accounting logic.
+s=s[:m.start()]+"""void android_uid_task_exit(struct task_struct *task);
+static bool uid_exit_ready;
+void android_uid_task_exit(struct task_struct *task)
+{
+	if (smp_load_acquire(&uid_exit_ready))
+		"""+fn+"""(NULL, 0, task);
+}
+"""+s[m.end():]
+s=s.replace(reg,"smp_store_release(&uid_exit_ready, true);")
+# The original notifier was sleepable. Call in do_exit before teardown,
+# using the existing exit_signals marker; never use an atomic tracepoint.
+marker="\texit_signals(tsk);"
+if t.count(marker)!=1:sys.exit("Unexpected exit_signals anchor")
+start=t.index("void __noreturn do_exit(") if "void __noreturn do_exit(" in t else t.index("void do_exit(")
+if t.index(marker)<start:sys.exit("Unexpected do_exit ordering")
+decl="#ifdef CONFIG_UID_SYS_STATS\nextern void android_uid_task_exit(struct task_struct *task);\n#endif\n\n"
+t=t[:start]+decl+t[start:]
+t=t.replace(marker,"#ifdef CONFIG_UID_SYS_STATS\n\tandroid_uid_task_exit(tsk);\n#endif\n"+marker)
+p.write_text(s)
+e.write_text(t)
+(art/"uid-exit-port.txt").write_text("Original sleepable notifier callback retained; direct guarded do_exit hook before exit_signals; release/acquire initialization gate. Runtime accounting/locking tests required.\n")
+PY
+
 cp "$RECIPE/${SOURCES[1]}" .config
 export ARCH=arm64 LLVM=1
 clang --version

@@ -1,0 +1,3 @@
+# Audit 046 — UID exit hook
+
+Run 47798209930 resolved all patch conflicts and 119/124 original configs; compile failed on profile_event_register and PROFILE_TASK_EXIT in uid_sys_stats.c:583. Commit 6b44a2e0ceb99ff320d49c7ce96caf6222e87e81 preserves original accounting callback and replaces legacy notifier registration with guarded direct invocation in do_exit before exit_signals, using acquire/release initialization gate. Avoids calling mutex-taking accounting in atomic tracepoint context. Exact source anchors enforced. This is experimental and needs compilation, locking/lifetime and UID accounting runtime tests. DM_DEFAULT_KEY remains open. Workflow: [{"id":47803561549,"status":"in_progress","conclusion":null}]. No flash.

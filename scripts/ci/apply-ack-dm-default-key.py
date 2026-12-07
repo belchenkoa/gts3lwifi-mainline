@@ -116,9 +116,9 @@ else:
                     # The buffer-head helper may have moved separately.
                     # Never drop the non-file BIO merge constraint.
                     if new is not None:
-                        for f in (source/"fs/crypto").glob("*.c"):
+                        for f in (source/"fs").rglob("*.c"):
                             u=new if f==target else f.read_text()
-                            m=re.search(r"^bool fscrypt_mergeable_bio_bh\(",u,re.M)
+                            m=re.search(r"^(?:static )?bool fscrypt_mergeable_bio_bh\(",u,re.M)
                             if not m:continue
                             end=u.find("\n}",m.start())
                             body=u[m.start():end]
@@ -130,6 +130,13 @@ else:
                                 else:f.write_text(u)
                                 changed=new
                                 break
+                    if changed is None and new is not None:
+                        # The former buffer-head helper may have been removed.
+                        # Inventory every live reference, including renamed
+                        # buffer-head conversion helpers, before allowing a port.
+                        scan=run(["grep","-rnE","fscrypt_mergeable_bio_bh|bh_get_inode_and_lblk_num|fscrypt_set_bio_crypt_ctx_bh|fscrypt_mergeable_bio","fs","include/linux/fscrypt.h"])
+                        (out/"fscrypt-callers.txt").write_text(scan.stdout)
+                        # No waiver for removed helper until callers reviewed.
                     if changed is None:
                         print("FScrypt helpers inventory:",flush=True)
                         for f in (source/"fs/crypto").glob("*.c"):
@@ -150,7 +157,7 @@ else:
             if changed is None and rel=="fs/f2fs/data.c.rej":
                 # The new API uses byte positions rather than block indices.
                 # Preserve the actual call arguments verbatim.
-                first=re.search(r"(\tif \(!fio \|\| !fio->(encrypted_page|encrypted_folio)\)\n\t\tfscrypt_set_bio_crypt_ctx\(bio, inode, [^\n]+?\);)",t)
+                first=re.search(r"(\tif \(!fio \|\| !fio->(encrypted_page|encrypted_folio)\)\n\t\tfscrypt_set_bio_crypt_ctx\(bio, inode,\n\t+\(loff_t\)first_idx << inode->i_blkbits,\n\t+gfp_mask\);)",t)
                 if first:
                     field=first[2]
                     second=re.search(r"\tif \(fio && fio->"+field+r"\)\n\t\treturn !bio_has_crypt_ctx\(bio\);",t)

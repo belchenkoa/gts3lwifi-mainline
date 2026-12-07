@@ -130,60 +130,47 @@ if inc not in s:
     m=re.search(r"^#include ",s,re.M)
     if not m:sys.exit("Missing driver include block")
     s=s[:m.start()]+inc+s[m.start():]
-# Inspect the actual new flags API and its existing callers. Zero means
-# no optional key flags; retain the original cipher, DUN and sector size.
+# Preserve ACK hardware eligibility, including wrapped-key support.
+# Android mainline passes BLK_CRYPTO_CFG_ALLOW_HW; zero is not equivalent.
 if not re.search(r"int blk_crypto_init_key\([^;]+unsigned int data_unit_size,\s*int flags\);",h,re.S):
     sys.exit("Unexpected blk_crypto_init_key declaration")
+crypto=pathlib.Path("block/blk-crypto.c").read_text()
+if "BLK_CRYPTO_CFG_ALLOW_HW" not in h or not re.search(r"flags\s*&\s*~BLK_CRYPTO_CFG_ALLOW_HW",crypto) or not re.search(r"!\s*\(\s*flags\s*&\s*BLK_CRYPTO_CFG_ALLOW_HW\s*\)",crypto) or not re.search(r"!\s*\(\s*cfg->flags\s*&\s*BLK_CRYPTO_CFG_ALLOW_HW\s*\)",crypto):
+    sys.exit("Unexpected hardware key policy; review actual blk-crypto implementation")
 m=re.search(r"(blk_crypto_init_key\(&dkc->key,\s*raw_key,\s*raw_key_size,\s*dkc->key_type,\s*cipher->mode_num,\s*dun_bytes,\s*dkc->sector_size)\);",s)
 if not m:sys.exit("Unexpected original key initialization")
-s=s[:m.start()]+m[1]+", 0);"+s[m.end():]
-# Use the in-tree linear target as the reference for the changed ioctl
-# contract, including partition validation and the forward decision.
+s=s[:m.start()]+m[1]+", BLK_CRYPTO_CFG_ALLOW_HW);"+s[m.end():]
+# The new forward argument is initialized true by DM core. A target
+# changes it only when it handles an ioctl itself. Preserve positive
+# return for a partial mapping, allowing core to enforce privileges.
 linear=pathlib.Path("drivers/md/dm-linear.c").read_text()
+core=pathlib.Path("drivers/md/dm.c").read_text()
 m=re.search(r"^static int linear_prepare_ioctl\([\s\S]*?\n\}",linear,re.M)
 old=re.search(r"^static int default_key_prepare_ioctl\([\s\S]*?\n\}",s,re.M)
-if not m or not old:sys.exit("Missing ioctl reference implementation")
-print("=== Original DM ioctl ===\n"+old[0],flush=True)
-print("=== Current linear ioctl contract ===\n"+m[0],flush=True)
-# Retain the original target's device and offset expressions. Transform
-# only if the new reference uses the same legacy geometry test.
+core_ioctl=re.search(r"^static int dm_blk_ioctl\([\s\S]*?\n\}",core,re.M)
+if not m or not old or not core_ioctl:sys.exit("Missing ioctl reference implementation")
 ref=m[0]
-if not re.search(r"bool\s*\*\s*forward",ref):sys.exit("Unexpected ioctl reference signature")
-if not re.search(r"return\s+1\s*;",old[0]) or not re.search(r"return\s+0\s*;",old[0]):
-    sys.exit("Unexpected original ioctl return convention")
-# Both original and reference must explicitly guard whole-device forwarding.
-# The new API's semantics are taken directly from the reference, not inferred
-# from pointer compatibility alone.
-body=old[0]
-sig=re.search(r"^static int default_key_prepare_ioctl\([^{}]+\)",body,re.M)
+print("=== Original DM ioctl ===\n"+old[0],flush=True)
+print("=== Current linear ioctl contract ===\n"+ref,flush=True)
+print("=== DM core ioctl contract ===\n"+core_ioctl[0],flush=True)
+if not re.search(r"bool\s+forward\s*=\s*true\s*;",core_ioctl[0]) or not re.search(r"dm_prepare_ioctl\([^;]+&forward\);",core_ioctl[0]) or not re.search(r"if\s*\(\s*!forward\s*\|\|\s*r\s*<\s*0\s*\)",core_ioctl[0]) or not re.search(r"if\s*\(\s*r\s*>\s*0\s*\)",core_ioctl[0]) or "CAP_SYS_RAWIO" not in core_ioctl[0]:
+    sys.exit("Unexpected DM core forwarding or partial mapping privilege contract")
+sig=re.search(r"^static int default_key_prepare_ioctl\([^{}]+\)",old[0],re.M)
 newsig=re.search(r"^static int linear_prepare_ioctl\([^{}]+\)",ref,re.M)
-if not sig or not newsig:sys.exit("Unexpected ioctl signatures")
-# Only accept the standard reference convention: forward=false on partial
-# mapping, forward=true on full mapping, return zero (or legacy partition
-# validation return retained by the reference).
-if re.search(r"\*forward\s*=\s*false\s*;",ref) and re.search(r"\*forward\s*=\s*true\s*;",ref):
-    # Reuse exact linear logic by replacing only verified target fields.
-    # Require source geometry to match the original default-key function.
-    pattern=r"if\s*\(([^{}]+?)\)\s*\n\s*return 1;"
-    geom=re.search(pattern,body)
-    if not geom:sys.exit("Unknown default-key geometry check")
-    # Keep partial-device return convention if reference does so; otherwise
-    # use the same return used by reference for its false branch.
-    if not re.search(r"\*forward\s*=\s*false;\s*return\s+1;",ref):
-        sys.exit("New ioctl forwarding requires further semantic review")
-    body=body.replace(sig[0],newsig[0].replace("linear_prepare_ioctl","default_key_prepare_ioctl"),1)
-    body=body.replace("return 1;","{ *forward = false; return 1; }",1)
-    body=body.replace("return 0;","*forward = true;\n\treturn 0;",1)
-else:
-    # Common modern linear convention: initialize *forward=true only
-    # for the whole-device mapping and otherwise return 1 for validation.
-    if not re.search(r"\*forward\s*=\s*true\s*;",ref) or not re.search(r"return\s+1\s*;",ref):
-        sys.exit("New ioctl forwarding requires further semantic review")
-    body=body.replace(sig[0],newsig[0].replace("linear_prepare_ioctl","default_key_prepare_ioctl"),1)
-    body=body.replace("return 0;","*forward = true;\n\treturn 0;",1)
+if not sig or not newsig or not re.search(r"unsigned int cmd,\s*unsigned long arg,\s*bool\s*\*\s*forward",newsig[0]):
+    sys.exit("Unexpected ioctl signatures")
+# Match the observed reference geometry and returns exactly after removing
+# comments and whitespace. Do not copy any new forwarding side effects.
+def normalized(code):
+    return re.sub(r"\s+","",re.sub(r"/\*[\s\S]*?\*/","",code))
+ref_tail=ref[ref.index("*bdev ="):]
+old_tail=old[0][old[0].index("*bdev ="):]
+if normalized(ref_tail)!="*bdev=dev->bdev;if(lc->start||ti->len!=bdev_nr_sectors(dev->bdev))return1;return0;}" or normalized(old_tail)!="*bdev=dev->bdev;if(dkc->start!=0||ti->len!=bdev_nr_sectors(dev->bdev))return1;return0;}":
+    sys.exit("Unexpected ioctl geometry or forwarding implementation")
+body=old[0].replace(sig[0],newsig[0].replace("linear_prepare_ioctl","default_key_prepare_ioctl"),1)
 s=s[:old.start()]+body+s[old.end():]
 p.write_text(s)
-(art/"dm-api-port.txt").write_text("Raw key enum; hex2bin declaration "+str(headers[0])+"; explicit zero optional key flags; ioctl adaptation checked against in-tree linear target.\n"+ref+"\n"+body+"\n")
+(art/"dm-api-port.txt").write_text("Raw key enum; hex2bin declaration "+str(headers[0])+"; BLK_CRYPTO_CFG_ALLOW_HW preserves original hardware eligibility; default-key ioctl retains core's forward=true and partial mapping privilege check.\n"+ref+"\n"+core_ioctl[0]+"\n"+body+"\n")
 PY
 
 cp "$RECIPE/${SOURCES[1]}" .config
@@ -375,7 +362,7 @@ cp .config "$ART/kernel.config"
 unset LDFLAGS
 # Fail early on the modified translation units before compiling the full tree.
 echo "=== Focused port compile gate ==="
-make -j"${BUILD_JOBS:-6}" drivers/md/dm-default-key.o block/bio.o block/blk-crypto-fallback.o fs/crypto/block.o fs/f2fs/data.o drivers/misc/uid_sys_stats.o drivers/cpufreq/cpufreq_times.o
+make -j"${BUILD_JOBS:-6}" drivers/md/dm-default-key.o drivers/md/dm.o block/bio.o block/blk-crypto.o block/blk-crypto-fallback.o fs/crypto/block.o fs/f2fs/data.o fs/ext4/page-io.o fs/ext4/readpage.o drivers/misc/uid_sys_stats.o drivers/cpufreq/cpufreq_times.o
 echo "=== Focused port compile gate passed ==="
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs
 test -s drivers/md/dm-default-key.o

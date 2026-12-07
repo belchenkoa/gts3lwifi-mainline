@@ -253,6 +253,44 @@ scripts/kconfig/merge_config.sh -m .config "$ART/fcm-effective-request.config"
 cp "$ROOT/scripts/ci/kernel-mainline-adaptation.config" "$ART/"
 scripts/kconfig/merge_config.sh -m .config "$ART/kernel-mainline-adaptation.config"
 make olddefconfig
+# Second VINTF clause group revealed by audit 47868112044.
+# Request only real source-defined symbols, never manufacture old names.
+python3 - "$ART" <<'PY'
+import pathlib,re,sys
+art=pathlib.Path(sys.argv[1])
+wanted="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE".split()
+deps="COMPAT SYSCTL BPF BPF_SYSCALL BPF_JIT CFI".split()
+definitions={}
+for p in pathlib.Path(".").rglob("Kconfig*"):
+    if not p.is_file():continue
+    lines=p.read_text(errors="replace").splitlines()
+    for i,line in enumerate(lines):
+        m=re.fullmatch(r"\s*(?:menuconfig|config)\s+([A-Z0-9_]+)\s*",line)
+        if not m or m[1] not in wanted+deps:continue
+        j=i+1
+        while j<len(lines) and not re.match(r"^\s*(?:menuconfig|config|endmenu|endif|choice|endchoice)\b",lines[j]):j+=1
+        definitions.setdefault(m[1],[]).append(str(p)+":"+str(i+1)+"\n"+"\n".join(lines[i:j]))
+# CFI_CLANG may be transitional; prefer real CFI when available.
+keys=[k for k in wanted+deps if k in definitions and k!="CFI_CLANG"]
+if "CFI" not in definitions and "CFI_CLANG" in definitions:keys.append("CFI_CLANG")
+(art/"fcm-conditional-request.config").write_text("".join("CONFIG_"+k+"=y\n" for k in dict.fromkeys(keys)))
+report="\n\n".join(k+"\n"+("\n".join(definitions.get(k,[])) or "ABSENT") for k in wanted+deps)
+(art/"fcm-conditional-kconfig.txt").write_text(report+"\n")
+print(report,flush=True)
+PY
+scripts/kconfig/merge_config.sh -m .config "$ART/fcm-conditional-request.config"
+make olddefconfig
+python3 - "$ART" <<'PY'
+import pathlib,sys
+art=pathlib.Path(sys.argv[1])
+cfg=dict(l.split("=",1) for l in pathlib.Path(".config").read_text().splitlines() if l.startswith("CONFIG_") and "=" in l)
+keys="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE COMPAT SYSCTL BPF_JIT CFI CFI_PERMISSIVE".split()
+report="\n".join("CONFIG_"+k+"="+cfg.get("CONFIG_"+k,"absent/not enabled") for k in keys)
+(art/"fcm-conditional-resolution.txt").write_text(report+"\n")
+print(report,flush=True)
+if cfg.get("CONFIG_CFI_PERMISSIVE")=="y":
+    sys.exit("Refusing permissive CFI configuration")
+PY
 python3 - "$ART" <<'PY'
 import pathlib,sys,re
 art=pathlib.Path(sys.argv[1])

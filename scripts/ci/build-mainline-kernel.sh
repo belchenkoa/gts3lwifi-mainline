@@ -62,6 +62,9 @@ for p in "${SOURCES[@]:2}"; do
   echo "Applying $p"
   patch --batch --forward -p1 < "$RECIPE/$p"
 done
+# Experimental accounting port, using the verified patches from audit 47792934308.
+# Failure preserves the new source and exact rejects; no invalid kernel is built.
+python3 "$ROOT/scripts/ci/apply-ack-accounting.py" "$ART"
 cp "$RECIPE/${SOURCES[1]}" .config
 export ARCH=arm64 LLVM=1
 clang --version
@@ -227,6 +230,9 @@ for k in critical:
     if before.get(k) in ("y","m") and actual.get(k) not in ("y","m"):
         sys.exit("Boot-critical config regressed: "+k)
 PY
+# Require the actual new Kconfig implementations, not synthetic aliases.
+grep -qx 'CONFIG_CPU_FREQ_TIMES=y' .config
+grep -qx 'CONFIG_UID_SYS_STATS=y' .config
 cp .config "$ART/kernel.config"
 # Record source-level evidence for the remaining seven absent symbols.
 # This is an inventory, not an assertion that replacement APIs are equivalent.

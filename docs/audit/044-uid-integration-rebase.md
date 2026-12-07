@@ -1,0 +1,3 @@
+# Audit 044 — UID integration rebase
+
+Run 47794240977 failed before compilation: the original UID C payload applied cleanly, but drivers/misc/Kconfig and Makefile context differed. Commit b50e5fefd4518d228507811dc769593ea0f5b740 relocates the exact verified original config and Kbuild additions, validates their content and rejects unexpected deletions/duplicates, applies the original C payload separately. Commit 38046b7035d2d95c308ff267a756da25814d7958 enables the original PROFILING dependency. New run tests the subsequent CPU_FREQ_TIMES patch and compilation only if all hunks resolve. Source API compatibility is still unverified; DM_DEFAULT_KEY remains open. No policy waiver or flash. Workflow: [{"id":47797414025,"status":"in_progress","conclusion":null}].

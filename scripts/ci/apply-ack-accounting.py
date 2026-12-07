@@ -29,6 +29,48 @@ for name,digest in patches:
     saved=out/name
     saved.write_bytes(data)
     print("=== Ordered ACK patch: "+name+" ===",flush=True)
+    if name.startswith("ANDROID-uid_sys_stats-"):
+        # Run 47794240977 confirmed the only rejects were unrelated
+        # context in Kconfig and Makefile; the actual C file applied cleanly.
+        # Apply the original C payload, then relocate precisely the original
+        # Kconfig and Kbuild additions without modifying any other driver.
+        raw=data.decode()
+        sections=re.split(r"(?=^diff --git )",raw,flags=re.M)
+        def section(path):
+            found=[p for p in sections if p.startswith("diff --git a/"+path+" b/"+path+"\n")]
+            if len(found)!=1:raise SystemExit("Unexpected ACK section: "+path)
+            return found[0]
+        def additions(path):
+            return "\n".join(l[1:] for l in section(path).splitlines() if l.startswith("+") and not l.startswith("+++"))+"\n"
+        kadd=additions("drivers/misc/Kconfig")
+        madd=additions("drivers/misc/Makefile")
+        if not kadd.startswith("config UID_SYS_STATS\n") or "depends on PROFILING && TASK_IO_ACCOUNTING" not in kadd or re.search(r"^(?:config|menuconfig) (?!UID_SYS_STATS\b)",kadd,re.M):
+            raise SystemExit("Unexpected Kconfig additions")
+        if not re.fullmatch(r"obj-\$\(CONFIG_UID_SYS_STATS\)\s*\+=\s*uid_sys_stats\.o\n",madd):
+            raise SystemExit("Unexpected Makefile additions")
+        for path in ("drivers/misc/Kconfig","drivers/misc/Makefile"):
+            if re.search(r"^-(?!--)",section(path),re.M):raise SystemExit("Unexpected deletion: "+path)
+        kc=source/"drivers/misc/Kconfig"
+        mk=source/"drivers/misc/Makefile"
+        ktext=kc.read_text()
+        mtext=mk.read_text()
+        if "UID_SYS_STATS" in ktext or "UID_SYS_STATS" in mtext or (source/"drivers/misc/uid_sys_stats.c").exists():
+            raise SystemExit("UID statistics already present")
+        # A standalone top-level config before the final endmenu, within
+        # the same misc-driver menu; preserve all surrounding definitions.
+        markers=list(re.finditer(r"^endmenu\s*$",ktext,re.M))
+        if not markers or ktext[markers[-1].end():].strip():
+            raise SystemExit("Unexpected misc Kconfig menu layout")
+        pos=markers[-1].start()
+        payload=out/"uid_sys_stats-source.patch"
+        payload.write_text(section("drivers/misc/uid_sys_stats.c"))
+        if run(["git","apply","--check",str(payload)]).returncode:raise SystemExit("UID C payload check failed")
+        if run(["git","apply",str(payload)]).returncode:raise SystemExit("UID C payload failed")
+        kc.write_text(ktext[:pos]+"\n"+kadd+"\n"+ktext[pos:])
+        mk.write_text(mtext.rstrip("\n")+"\n"+madd)
+        (out/"uid-integration-rebase.txt").write_text(kadd+"\n"+madd)
+        print("UID_SYS_STATS: original C implementation applied; exact Kconfig/Kbuild additions relocated",flush=True)
+        continue
     check=run(["git","apply","--check","--ignore-space-change","--verbose",str(saved)])
     if check.returncode==0:
         result=run(["git","apply","--ignore-space-change",str(saved)])

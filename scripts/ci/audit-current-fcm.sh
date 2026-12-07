@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
-K="$BASE/artifacts/kernel-47660571323-1"
+K="$BASE/artifacts/kernel-47755478404-1"
 V="$BASE/artifacts/vendor-47625322913-1"
 KIT="$BASE/artifacts/test-kit-47378496852-1"
 ART="$BASE/artifacts/fcm-audit-$ID"
@@ -16,6 +16,15 @@ python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 df -h "$BASE"
 test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480
 cp "$K/fcm-config-remaining.txt" "$ART/"
+cp "$K/adaptation-profile-result.txt" "$K/android-abi-consumers.txt" "$ART/"
+# Preserve the compatibility checks even if network or candidate retrieval fails.
+set +e
+timeout --kill-after=15s 20m python3 "$ROOT/scripts/ci/probe-ack-ports.py" "$ART"
+probe_rc=$?
+set -e
+printf '%s\n' "$probe_rc" > "$ART/ack-probe-exit.txt"
+echo "ACK patch applicability probe exit: $probe_rc"
+
 grep -E '^CONFIG_(MEMFD_CREATE|MEMFD_ASHMEM_SHIM|SHMEM|TASKSTATS|TASK_DELAY_ACCT|SCHEDSTATS|NF_CONNTRACK|PM_AUTOSLEEP|FS_ENCRYPTION|DM_CRYPT)=' "$K/kernel.config" | tee "$ART/feature-evidence.txt"
 
 # Reuse the already validated system image and host tools, but use the

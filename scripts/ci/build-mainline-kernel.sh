@@ -100,8 +100,9 @@ assert len(requested)==124
 # configuration without these features. Retain autosleep until suspend
 # ownership is validated on the physical tablet.
 hold=set()
+# UID_SYS_STATS uses the original ACK PROFILING dependency.
 # These are dependency requests for existing symbols, not fake definitions.
-deps={"CONFIG_EXPERT":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y",
+deps={"CONFIG_EXPERT":"y","CONFIG_PROFILING":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y",
       "CONFIG_NET_SCHED":"y","CONFIG_NET_CLS_ACT":"y","CONFIG_NET_EMATCH":"y",
       "CONFIG_XFRM":"y","CONFIG_XFRM_USER":"y","CONFIG_INET":"y","CONFIG_IPV6":"y",
       "CONFIG_MD":"y","CONFIG_BLK_DEV_DM":"y","CONFIG_CRYPTO":"y",

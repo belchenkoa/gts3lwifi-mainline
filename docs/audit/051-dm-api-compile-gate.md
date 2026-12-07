@@ -1,0 +1,3 @@
+# Audit 051 — DM API adaptation
+
+Run 47830121428 integrated all source patches and resolved 120/124 original config requests. Actual compile failed on STANDARD key enum, hex2bin declaration, extra key initialization flags, and prepare_ioctl signature. Commit 1b2e553574b581db9e0a99dbf2b89c596958cb18 adapts raw key enum, discovers declaring header, supplies zero optional flags, and guards ioctl adaptation against the actual in-tree linear reference; unfamiliar forwarding semantics stop the build with diagnostic output. Focused compilation of changed crypto/accounting objects precedes full build. Crypto semantics and runtime behavior remain unverified. No flash. Workflow: [{"id":47840117522,"status":"in_progress","conclusion":null}].

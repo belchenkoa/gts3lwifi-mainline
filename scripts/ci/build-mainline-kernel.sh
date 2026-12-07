@@ -258,7 +258,7 @@ make olddefconfig
 python3 - "$ART" <<'PY'
 import pathlib,re,sys
 art=pathlib.Path(sys.argv[1])
-wanted="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE".split()
+wanted="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE INIT_STACK_ALL_ZERO".split()
 deps="COMPAT SYSCTL BPF BPF_SYSCALL BPF_JIT CFI".split()
 definitions={}
 for p in pathlib.Path(".").rglob("Kconfig*"):
@@ -279,12 +279,20 @@ report="\n\n".join(k+"\n"+("\n".join(definitions.get(k,[])) or "ABSENT") for k i
 print(report,flush=True)
 PY
 scripts/kconfig/merge_config.sh -m .config "$ART/fcm-conditional-request.config"
+# Explicitly select the zero-init member of the real Kconfig choice.
+# Do not disable sanitizers to force this configuration.
+scripts/config --disable INIT_STACK_NONE --disable INIT_STACK_ALL_PATTERN --enable INIT_STACK_ALL_ZERO
 make olddefconfig
+grep -qx 'CONFIG_INIT_STACK_ALL_ZERO=y' .config
+grep -qx 'CONFIG_CC_HAS_AUTO_VAR_INIT_ZERO=y' .config
+grep -Fq -- '-ftrivial-auto-var-init=zero' Makefile
+grep -n -A8 -B2 'config INIT_STACK_ALL_ZERO' security/Kconfig.hardening | tee "$ART/stack-init-kconfig.txt"
+
 python3 - "$ART" <<'PY'
 import pathlib,sys
 art=pathlib.Path(sys.argv[1])
 cfg=dict(l.split("=",1) for l in pathlib.Path(".config").read_text().splitlines() if l.startswith("CONFIG_") and "=" in l)
-keys="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE COMPAT SYSCTL BPF_JIT CFI CFI_PERMISSIVE".split()
+keys="ARM64_PAN ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CFI_CLANG CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE INIT_STACK_ALL_ZERO CC_HAS_AUTO_VAR_INIT_ZERO COMPAT SYSCTL BPF_JIT CFI CFI_PERMISSIVE".split()
 report="\n".join("CONFIG_"+k+"="+cfg.get("CONFIG_"+k,"absent/not enabled") for k in keys)
 (art/"fcm-conditional-resolution.txt").write_text(report+"\n")
 print(report,flush=True)
@@ -401,6 +409,8 @@ unset LDFLAGS
 # Fail early on the modified translation units before compiling the full tree.
 echo "=== Focused port compile gate ==="
 make -j"${BUILD_JOBS:-6}" drivers/md/dm-default-key.o drivers/md/dm.o block/bio.o block/blk-crypto.o block/blk-crypto-fallback.o fs/crypto/block.o fs/f2fs/data.o fs/ext4/page-io.o fs/ext4/readpage.o drivers/misc/uid_sys_stats.o drivers/cpufreq/cpufreq_times.o
+# Verify effective compiler command, not only the Kconfig selection.
+grep -F -- '-ftrivial-auto-var-init=zero' drivers/md/.dm-default-key.o.cmd > "$ART/stack-init-compiler-evidence.txt"
 echo "=== Focused port compile gate passed ==="
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs
 test -s drivers/md/dm-default-key.o

@@ -1,0 +1,5 @@
+# Audit 056 — stack initialization hardening
+
+FCM audit 47890443134 (#7), job 146878925400, exited 65. All HAL declarations were accepted; the local experimental matrix reached a new sole reported mismatch CONFIG_INIT_STACK_ALL_ZERO after PAN/CFI source evidence checks passed. Original/inherited/local verdicts remain 65. This is not a kernel compilation regression.
+
+Request real INIT_STACK_ALL_ZERO, explicitly select the Kconfig choice over NONE/PATTERN, require actual resolved zero-init and compiler capability, check Makefile and effective dm-default-key compiler command for -ftrivial-auto-var-init=zero. No sanitizer disabling or fake Kconfig. Source reference: https://github.com/torvalds/linux/blob/master/security/Kconfig.hardening and https://github.com/torvalds/linux/blob/master/Makefile. Exact extracted tree and compilation are authoritative. Rebuild necessary because compiler instrumentation changes. Existing successful kernel 19 and vendor artifacts remain untouched. Re-audit all three matrices on the next verified kernel. No flash or certification.

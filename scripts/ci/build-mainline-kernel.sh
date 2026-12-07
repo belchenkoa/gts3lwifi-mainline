@@ -116,10 +116,15 @@ if "BLK_CRYPTO_KEY_TYPE_RAW" not in h or "BLK_CRYPTO_KEY_TYPE_STANDARD" in h:
     sys.exit("Unexpected block key type API")
 if "BLK_CRYPTO_KEY_TYPE_STANDARD" not in s:sys.exit("Missing original standard key type")
 s=s.replace("BLK_CRYPTO_KEY_TYPE_STANDARD","BLK_CRYPTO_KEY_TYPE_RAW")
-# Locate the actual declaration rather than guessing header ownership.
+# hex2bin can be declared with attributes between the return type and name.
 headers=[q for q in pathlib.Path("include/linux").rglob("*.h")
-         if re.search(r"\bint\s+hex2bin\s*\(",q.read_text(errors="replace"))]
-if len(headers)!=1:sys.exit("Unexpected hex2bin declaration: "+str(headers))
+         if re.search(r"\bhex2bin\s*\([^;{}]*\)\s*;",q.read_text(errors="replace"),re.S)]
+if len(headers)!=1:
+    for q in pathlib.Path("include").rglob("*.h"):
+        for i,line in enumerate(q.read_text(errors="replace").splitlines()):
+            if re.search(r"\bhex2bin\b",line):
+                print(f"{q}:{i+1}: {line}",flush=True)
+    sys.exit("Unexpected hex2bin declaration: "+str(headers))
 inc="#include <"+str(headers[0].relative_to("include"))+">\n"
 if inc not in s:
     m=re.search(r"^#include ",s,re.M)

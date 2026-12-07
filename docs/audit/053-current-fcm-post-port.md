@@ -1,0 +1,5 @@
+# Audit 053 — compiled DM port and current FCM inputs
+
+Kernel run 47844202189 (#18), job 146715505238, commit 353a33a0f9ddc3532a9f6fb92ee010e481506635, succeeded. Focused port compile gate passed, including dm-default-key.o, uid_sys_stats.o and cpufreq_times.o. Full build exit 0. Artifacts: kernel-47844202189-1. Original configuration requests: 120/124; remaining ASHMEM, NF_CT_PROTO_DCCP, NF_CT_PROTO_UDPLITE, SCHED_DEBUG. PM_AUTOSLEEP=n. No runtime crypto or hardware certification.
+
+Re-run the existing three-policy FCM audit using the verified new kernel, vendor-47625322913-1, and the unchanged GSI from test-kit-47378496852-1. Require exact kernel source commit and all three real Kconfig selections, preserve input provenance and DM evidence. The obsolete pre-port applicability probe is not appropriate for this post-port audit; its historical result and script remain unchanged. Preserve strict, inherited and local experimental checks and all actual checkvintf arguments. No packaging or flash until audit results are reviewed. Existing baseline artifacts retained; no AOSP resync.

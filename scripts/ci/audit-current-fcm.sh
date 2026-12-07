@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
-K="$BASE/artifacts/kernel-47755478404-1"
+K="$BASE/artifacts/kernel-47844202189-1"
 V="$BASE/artifacts/vendor-47625322913-1"
 KIT="$BASE/artifacts/test-kit-47378496852-1"
 ART="$BASE/artifacts/fcm-audit-$ID"
@@ -15,15 +15,18 @@ for p in "$K" "$V" "$KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 df -h "$BASE"
 test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480
-cp "$K/fcm-config-remaining.txt" "$ART/"
+test "$(cat "$K/source-commit.txt")" = "353a33a0f9ddc3532a9f6fb92ee010e481506635"
+for symbol in CPU_FREQ_TIMES UID_SYS_STATS DM_DEFAULT_KEY; do
+  grep -qx "CONFIG_${symbol}=y" "$K/kernel.config"
+done
+printf "kernel=%s\nvendor=%s\ngsi-source-kit=%s\n" "$K" "$V" "$KIT" | tee "$ART/input-artifacts.txt"
+cp "$K/kernel.release" "$K/source-commit.txt" "$K/fcm-config-resolution.txt" "$K/fcm-config-remaining.txt" "$K/dm-api-port.txt" "$ART/"
+cat "$ART/fcm-config-remaining.txt"
 cp "$K/adaptation-profile-result.txt" "$K/android-abi-consumers.txt" "$ART/"
-# Preserve the compatibility checks even if network or candidate retrieval fails.
-set +e
-timeout --kill-after=15s 20m python3 "$ROOT/scripts/ci/probe-ack-ports.py" "$ART"
-probe_rc=$?
-set -e
-printf '%s\n' "$probe_rc" > "$ART/ack-probe-exit.txt"
-echo "ACK patch applicability probe exit: $probe_rc"
+# The pinned ACK patches are already integrated and compiled in this input.
+# The historical applicability probe uses an obsolete pre-port tree, which
+# cleanup may remove. Preserve the existing probe script for historical use.
+printf '%s\n' 'Not applicable: post-port kernel; original probe retained in fcm-audit-47792934308-1' > "$ART/ack-probe-status.txt"
 
 grep -E '^CONFIG_(MEMFD_CREATE|MEMFD_ASHMEM_SHIM|SHMEM|TASKSTATS|TASK_DELAY_ACCT|SCHEDSTATS|NF_CONNTRACK|PM_AUTOSLEEP|FS_ENCRYPTION|DM_CRYPT)=' "$K/kernel.config" | tee "$ART/feature-evidence.txt"
 
@@ -150,7 +153,7 @@ timeout --kill-after=15s 10m "$CHECK" --check-compat \
 local_rc=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$local_rc" > "$ART/mainline-policy-exit.txt"
-(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt > SHA256SUMS)
+(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt input-artifacts.txt kernel.release source-commit.txt fcm-config-resolution.txt fcm-config-remaining.txt dm-api-port.txt ack-probe-status.txt > SHA256SUMS)
 echo "Upstream: $rc; inherited: $down_rc; local experimental: $local_rc"
 echo "No system image changed. No installation approval or Android certification."
 exit "$local_rc"

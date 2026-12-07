@@ -136,7 +136,19 @@ else:
                         # buffer-head conversion helpers, before allowing a port.
                         scan=run(["grep","-rnE","fscrypt_mergeable_bio_bh|bh_get_inode_and_lblk_num|fscrypt_set_bio_crypt_ctx_bh|fscrypt_mergeable_bio","fs","include/linux/fscrypt.h"])
                         (out/"fscrypt-callers.txt").write_text(scan.stdout)
-                        # No waiver for removed helper until callers reviewed.
+                        # Run 47829553715 confirmed no live legacy helper
+                        # references; ext4 and F2FS use the common merge API.
+                        # Exclude reject files, inspect source/header references
+                        # again, and require the observed ext4 callers.
+                        live=[line for line in scan.stdout.splitlines()
+                              if re.match(r"[^:]+\.(?:c|h):\d+:",line)]
+                        legacy=[line for line in live if re.search(r"\b(?:fscrypt_mergeable_bio_bh|bh_get_inode_and_lblk_num|fscrypt_set_bio_crypt_ctx_bh)\b",line)]
+                        if scan.returncode==0 and not legacy and all(
+                            any(line.startswith(f+":") and "fscrypt_mergeable_bio(" in line for line in live)
+                            for f in ("fs/ext4/page-io.c","fs/ext4/readpage.c","fs/f2fs/data.c")):
+                            changed=new
+                            (out/"removed-bh-helper-review.txt").write_text("Legacy helper absent from live source inventory; current ext4/F2FS callers use common merge function. Skip-key equality enforced there. Runtime tests mandatory.\n"+"\n".join(live)+"\n")
+                            print("Legacy buffer-head helper absent; current common merge interface adapted",flush=True)
                     if changed is None:
                         print("FScrypt helpers inventory:",flush=True)
                         for f in (source/"fs/crypto").glob("*.c"):

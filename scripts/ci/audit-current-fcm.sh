@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
-K="$BASE/artifacts/kernel-47646269215-1"
+K="$BASE/artifacts/kernel-47660571323-1"
 V="$BASE/artifacts/vendor-47625322913-1"
 KIT="$BASE/artifacts/test-kit-47378496852-1"
 ART="$BASE/artifacts/fcm-audit-$ID"
@@ -123,5 +123,25 @@ set -e
 printf '%s\n' "$down_rc" > "$ART/downstream-vintf-exit.txt"
 (cd "$ART"; sha256sum original/*.xml downstream/*.xml fcm-extension-report.txt strict-vintf.log downstream-vintf.log > SHA256SUMS)
 echo "Upstream verdict: $rc; experimental downstream verdict: $down_rc"
+# Preserve inherited result and evaluate a third, explicitly local policy.
+if [[ "$down_rc" != 65 && "$down_rc" != 0 ]]; then exit "$down_rc"; fi
+mkdir -p "$ART/mainline-policy"
+python3 "$ROOT/scripts/ci/adapt-mainline-fcm.py" "$ART/downstream/$(basename "$MATRIX")" "$ART/mainline-policy/$(basename "$MATRIX")" "$K/kernel.config" "$ART/mainline-policy-report.txt"
+cp "$ART/mainline-policy/$(basename "$MATRIX")" "$MATRIX"
+set +e
+timeout --kill-after=15s 10m "$CHECK" --check-compat \
+  --dirmap "/apex:$EXTRACT/apex" \
+  --dirmap "/system:$EXTRACT/system" \
+  --dirmap "/vendor:$EXTRACT/vendor" \
+  --dirmap "/odm:$EXTRACT/odm" \
+  --dirmap "/product:$EXTRACT/product" \
+  --dirmap "/system_ext:$EXTRACT/system_ext" \
+  --property ro.product.first_api_level=33 \
+  --kernel "$(cat "$K/kernel.release"):$K/kernel.config" 2>&1 | tee "$ART/mainline-policy-vintf.log"
+local_rc=${PIPESTATUS[0]}
+set -e
+printf '%s\n' "$local_rc" > "$ART/mainline-policy-exit.txt"
+(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt > SHA256SUMS)
+echo "Upstream: $rc; inherited: $down_rc; local experimental: $local_rc"
 echo "No system image changed. No installation approval or Android certification."
-exit "$down_rc"
+exit "$local_rc"

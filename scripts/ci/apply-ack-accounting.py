@@ -85,6 +85,51 @@ for name,digest in patches:
     # release candidate. Refuse compilation after even one rejected hunk.
     result=run(["git","apply","--reject","--ignore-space-change","--verbose",str(saved)])
     (out/"conflict.log").write_text(result.stdout)
+    if name.startswith("ANDROID-cpufreq-track-"):
+        # Exact rejects observed in run 47797414025. Resolve only the
+        # reviewed additions; do not silently accept new conflicts.
+        expected={
+            "fs/proc/base.c.rej":["#ifdef CONFIG_CPU_FREQ_TIMES",'\tONE("time_in_state", 0444, proc_time_in_state_show),',"#endif"],
+            "kernel/fork.c.rej":["#include <linux/cpufreq_times.h>","\tcpufreq_task_times_exit(tsk);"],
+            "kernel/sched/cputime.c.rej":["#include <linux/cpufreq_times.h>"],
+        }
+        rejects={str(p.relative_to(source)):p for p in source.rglob("*.rej")}
+        if set(rejects)==set(expected) and all(
+            [l[1:] for l in p.read_text().splitlines() if l.startswith("+") and not l.startswith("+++")]==expected[k]
+            and not any(l.startswith("-") and not l.startswith("---") for l in p.read_text().splitlines())
+            for k,p in rejects.items()):
+            def insert_once(text,anchor,addition):
+                if text.count(anchor)!=1:raise SystemExit("Ambiguous rebase anchor: "+anchor)
+                return text.replace(anchor,addition+anchor,1)
+            proc=source/"fs/proc/base.c"
+            fork=source/"kernel/fork.c"
+            cpu=source/"kernel/sched/cputime.c"
+            pt,ft,ct=(p.read_text() for p in (proc,fork,cpu))
+            marker="static const struct pid_entry tgid_base_stuff[] = {"
+            if pt.count(marker)!=1:raise SystemExit("Unexpected TGID table")
+            start=pt.index(marker)
+            end=pt.index("\n};",start)
+            if 'ONE("time_in_state"' in pt[start:end]:raise SystemExit("Duplicate TGID time_in_state")
+            pt=pt[:end]+"\n"+"\n".join(expected["fs/proc/base.c.rej"])+pt[end:]
+            ft=insert_once(ft,"#include <linux/tick.h>\n","#include <linux/cpufreq_times.h>\n")
+            marker="void free_task(struct task_struct *tsk)\n{"
+            if ft.count(marker)!=1:raise SystemExit("Unexpected free_task layout")
+            start=ft.index(marker)
+            end=ft.index("\n}",start)
+            body=ft[start:end]
+            if "cpufreq_task_times_exit(tsk)" in body:raise SystemExit("Duplicate cleanup")
+            body=insert_once(body,"\trelease_user_cpus_ptr(tsk);\n","\tcpufreq_task_times_exit(tsk);\n")
+            ft=ft[:start]+body+ft[end:]
+            ct=insert_once(ct,"#include <linux/sched/clock.h>\n","#include <linux/cpufreq_times.h>\n")
+            for p,t in ((proc,pt),(fork,ft),(cpu,ct)):p.write_text(t)
+            for k,p in rejects.items():
+                dst=out/"resolved-rejects"/k
+                dst.parent.mkdir(parents=True,exist_ok=True)
+                dst.write_bytes(p.read_bytes())
+                p.unlink()
+            (out/"cpufreq-context-rebase.txt").write_text("TGID proc entry, fork header and free_task cleanup, cputime header relocated; original accounting hooks retained.\n")
+            print("CPU_FREQ_TIMES: four reviewed context rejects resolved",flush=True)
+            continue
     for reject in sorted(source.rglob("*.rej")):
         relative=reject.relative_to(source)
         target=source/str(relative)[:-4]

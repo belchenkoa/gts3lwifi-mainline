@@ -103,7 +103,7 @@ e.write_text(t)
 (art/"uid-exit-port.txt").write_text("Original sleepable notifier callback retained; direct guarded do_exit hook before exit_signals; release/acquire initialization gate. Runtime accounting/locking tests required.\n")
 PY
 
-# Integrate the original Android metadata encryption target with unified FScrypt rebase; no fake Kconfig.
+# Integrate the original Android metadata encryption target with multiline F2FS and buffer-head caller review; no fake Kconfig.
 python3 "$ROOT/scripts/ci/apply-ack-dm-default-key.py" "$ART"
 cp "$RECIPE/${SOURCES[1]}" .config
 export ARCH=arm64 LLVM=1

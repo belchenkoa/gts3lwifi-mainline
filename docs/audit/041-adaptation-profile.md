@@ -1,0 +1,3 @@
+# Audit 041 — adaptation profile
+
+Run 47753422147 confirmed four remaining local FCM discrepancies: CPU_FREQ_TIMES, UID_SYS_STATS, DM_DEFAULT_KEY, PM_AUTOSLEEP. Commit 7d99f067b4f4c71dc0e7a739676b322c20099956 merges a separate experimental Kconfig fragment with actual mainline accounting, BPF, crypto and userspace suspend prerequisites. PM_AUTOSLEEP is explicitly disabled, with a post-olddefconfig gate; physical suspend behavior remains untested. Missing Android-specific ABIs are not fabricated or waived. The job inventories pinned AOSP15 source consumers for the next implementation step; this is not proof about every Android16 GSI caller. Cleanup and prior checks retained. No image installation. Workflow: [{"id":47755478404,"status":"in_progress","conclusion":null}].

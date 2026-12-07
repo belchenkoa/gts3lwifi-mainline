@@ -103,6 +103,8 @@ e.write_text(t)
 (art/"uid-exit-port.txt").write_text("Original sleepable notifier callback retained; direct guarded do_exit hook before exit_signals; release/acquire initialization gate. Runtime accounting/locking tests required.\n")
 PY
 
+# Integrate the original Android metadata encryption target; no fake Kconfig.
+python3 "$ROOT/scripts/ci/apply-ack-dm-default-key.py" "$ART"
 cp "$RECIPE/${SOURCES[1]}" .config
 export ARCH=arm64 LLVM=1
 clang --version
@@ -144,6 +146,7 @@ deps={"CONFIG_EXPERT":"y","CONFIG_PROFILING":"y","CONFIG_NETFILTER":"y","CONFIG_
       "CONFIG_NET_SCHED":"y","CONFIG_NET_CLS_ACT":"y","CONFIG_NET_EMATCH":"y",
       "CONFIG_XFRM":"y","CONFIG_XFRM_USER":"y","CONFIG_INET":"y","CONFIG_IPV6":"y",
       "CONFIG_MD":"y","CONFIG_BLK_DEV_DM":"y","CONFIG_CRYPTO":"y",
+      "CONFIG_BLK_INLINE_ENCRYPTION":"y","CONFIG_BLK_INLINE_ENCRYPTION_FALLBACK":"y",
       "CONFIG_HID":"y","CONFIG_INPUT":"y","CONFIG_USB_GADGET":"y",
       "CONFIG_SOUND":"y","CONFIG_SND":"y"}
 # Second pass: legacy xtables/IP tables parent tristates, traffic shaping,
@@ -272,6 +275,7 @@ PY
 # Require the actual new Kconfig implementations, not synthetic aliases.
 grep -qx 'CONFIG_CPU_FREQ_TIMES=y' .config
 grep -qx 'CONFIG_UID_SYS_STATS=y' .config
+grep -qx 'CONFIG_DM_DEFAULT_KEY=y' .config
 cp .config "$ART/kernel.config"
 # Record source-level evidence for the remaining seven absent symbols.
 # This is an inventory, not an assertion that replacement APIs are equivalent.
@@ -289,6 +293,7 @@ cp .config "$ART/kernel.config"
 } | tee "$ART/fcm-source-evidence.txt"
 unset LDFLAGS
 make -j"${BUILD_JOBS:-6}" KBUILD_BUILD_VERSION="$(("${VERSION[1]}" + 1))-postmarketos-qcom-msm8996" Image.gz modules dtbs
+test -s drivers/md/dm-default-key.o
 make modules_install INSTALL_MOD_PATH="$ART/modules" INSTALL_MOD_STRIP=1
 make dtbs_install INSTALL_DTBS_PATH="$ART/dtbs"
 cp arch/arm64/boot/Image.gz "$ART/"

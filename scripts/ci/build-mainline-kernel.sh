@@ -96,7 +96,7 @@ assert len(requested)==124
 # FHANDLE/SYSVIPC are not used by the standalone ramdisk; test the Android
 # configuration without these features. Retain autosleep until suspend
 # ownership is validated on the physical tablet.
-hold={"CONFIG_PM_AUTOSLEEP"}
+hold=set()
 # These are dependency requests for existing symbols, not fake definitions.
 deps={"CONFIG_EXPERT":"y","CONFIG_NETFILTER":"y","CONFIG_NETFILTER_ADVANCED":"y",
       "CONFIG_NET_SCHED":"y","CONFIG_NET_CLS_ACT":"y","CONFIG_NET_EMATCH":"y",
@@ -137,7 +137,45 @@ print("Absent symbols:",len(set(requested)-symbols))
 print("Deferred platform-sensitive settings:",len(hold & requested.keys()))
 PY
 scripts/kconfig/merge_config.sh -m .config "$ART/fcm-effective-request.config"
+cp "$ROOT/scripts/ci/kernel-mainline-adaptation.config" "$ART/"
+scripts/kconfig/merge_config.sh -m .config "$ART/kernel-mainline-adaptation.config"
 make olddefconfig
+python3 - "$ART" <<'PY'
+import pathlib,sys,re
+art=pathlib.Path(sys.argv[1])
+def read(p):
+    d={}
+    for line in p.read_text().splitlines():
+        m=re.fullmatch(r"(CONFIG_\w+)=(.*)",line)
+        if m:d[m[1]]=m[2]
+        m=re.fullmatch(r"# (CONFIG_\w+) is not set",line)
+        if m:d[m[1]]="n"
+    return d
+want=read(art/"kernel-mainline-adaptation.config")
+actual=read(pathlib.Path(".config"))
+rows=[f"{k}: requested={v} actual={actual.get(k,'absent')}" for k,v in want.items()]
+(art/"adaptation-profile-result.txt").write_text("\n".join(rows)+"\n")
+print("\n".join(rows))
+for k,v in want.items():
+    if actual.get(k,"n")!=v:
+        print("Unresolved profile dependency:",k)
+# Do not silently restore kernel autosleep in the userspace-suspend candidate.
+if actual.get("CONFIG_PM_AUTOSLEEP","n")!="n":
+    sys.exit("Userspace suspend candidate still has kernel autosleep")
+PY
+# Inventory actual Android callers from the existing pinned AOSP tree.
+# Missing source directories are reported, not treated as absence of callers.
+{
+  for d in frameworks/base frameworks/native system/core system/vold system/bpf packages/modules/Connectivity hardware/interfaces; do
+    p="$BASE/aosp15/$d"
+    if [[ ! -d "$p" ]]; then echo "Missing AOSP checkout: $d"; continue; fi
+    echo "=== $d ==="
+    git -C "$p" rev-parse HEAD || :
+    git -C "$p" grep -n -I -E '(/proc/uid_(time_in_state|concurrent|cputime|io|cpu)|/proc/uid_cputime|/proc/uid_io|/sys/power/(autosleep|wakeup_count|state)|dm-default-key|default-key|BpfTimeInState)' -- '*.c' '*.cpp' '*.h' '*.java' '*.rs' '*.kt' '*.rc' || :
+  done
+} > "$ART/android-abi-consumers.txt"
+echo "Android ABI consumer inventory: $(wc -l < "$ART/android-abi-consumers.txt") lines"
+
 # Save actual Kconfig definitions and nearby constraints for unresolved
 # requests; do not pretend old Android ABI symbols have equivalents.
 python3 - "$ROOT/scripts/ci/kernel-fcm-request.config" "$ART" <<'PY'

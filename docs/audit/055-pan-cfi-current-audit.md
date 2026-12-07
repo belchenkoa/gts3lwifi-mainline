@@ -1,0 +1,7 @@
+# Audit 055 — modern PAN/CFI policy and kernel 19 audit
+
+Kernel run 47870450495 (#19), job 146808161765, commit 4b56464b816aeb2fb7f994297bd14f42675fd298, succeeded. Focused port compile gate passed, build exit 0. Seven of the nine additional requirements enabled directly; CONFIG_CFI=y replaces transitional CFI_CLANG; ARM64_PAN absent/not enabled. 120/124 remains the original remediation-list result, not a complete FCM count.
+
+Reviewed upstream arch/arm64/kernel/cpufeature.c, arch/arm64/include/asm/cpufeature.h, arch/arm64/include/asm/uaccess.h, arch/Kconfig and Makefile. Hardware PAN detected by CPU features and enables PSTATE.PAN; configured TTBR0 PAN used when hardware PAN unavailable. CFI_CLANG is transitional to CFI, whose compiler flags enable kCFI. References: https://github.com/torvalds/linux/tree/master/arch/arm64 and https://github.com/torvalds/linux/blob/master/arch/Kconfig and https://github.com/torvalds/linux/blob/master/Makefile.
+
+Only experimental 7.3 matrix may substitute CFI and remove obsolete hardware PAN toggle after checking retained successful source, matching .config, absence of legacy toggle, active TTBR0 PAN, CFI and non-permissive mode, and implementation patterns. Record source hashes and snippets. Any mismatch fails closed. No synthetic symbols or changes to original/inherited matrices, no runtime protection claim. GSI/vendor inputs unchanged. Re-run all three actual checkvintf checks. No packaging or flash until review.

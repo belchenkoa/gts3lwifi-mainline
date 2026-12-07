@@ -87,6 +87,56 @@ else:
                 changed=insert("#endif /* CONFIG_BLK_INLINE_ENCRYPTION */\n", "\n"+additions)
             elif rel=="include/linux/fscrypt.h.rej" and not deletes and "return IS_ENCRYPTED(inode) && S_ISREG(inode->i_mode);" in additions and additions.strip().startswith("#if IS_ENABLED(CONFIG_FS_ENCRYPTION) && IS_ENABLED(CONFIG_DM_DEFAULT_KEY)"):
                 changed=insert("#endif /* !CONFIG_FS_ENCRYPTION_INLINE_CRYPT */\n","\n"+additions)
+            elif rel=="fs/crypto/block.c.rej":
+                # Mainline now uses byte positions and unified block crypto.
+                # Preserve the new encryption predicate, key and DUN logic.
+                # Apply the original skip flag before early return and
+                # compare it before merging any BIO.
+                def edit_function(src,name,transform):
+                    m=list(re.finditer(r"^(?:void|bool) "+name+r"\(",src,re.M))
+                    if len(m)!=1:return None
+                    start=m[0].start()
+                    end=src.find("\n}",start)
+                    if end<0:return None
+                    body=src[start:end]
+                    new=transform(body)
+                    if new is None:return None
+                    return src[:start]+new+src[end:]
+                def set_ctx(body):
+                    anchor="\tif (!fscrypt_needs_contents_encryption(inode))\n\t\treturn;"
+                    if body.count(anchor)!=1:return None
+                    return body.replace(anchor,"\tif (fscrypt_inode_should_skip_dm_default_key(inode))\n\t\tbio_set_skip_dm_default_key(bio);\n\n"+anchor,1)
+                def merge_ctx(body):
+                    anchor="\tif (!!bc != fscrypt_needs_contents_encryption(inode))\n\t\treturn false;"
+                    if body.count(anchor)!=1:return None
+                    return body.replace(anchor,anchor+"\n\tif (bio_should_skip_dm_default_key(bio) !=\n\t    fscrypt_inode_should_skip_dm_default_key(inode))\n\t\treturn false;",1)
+                if deletes==["-\t\treturn !bio->bi_crypt_context;"] and text.count("\n@@ ")==4:
+                    new=edit_function(t,"fscrypt_set_bio_crypt_ctx",set_ctx)
+                    if new is not None:new=edit_function(new,"fscrypt_mergeable_bio",merge_ctx)
+                    # The buffer-head helper may have moved separately.
+                    # Never drop the non-file BIO merge constraint.
+                    if new is not None:
+                        for f in (source/"fs/crypto").glob("*.c"):
+                            u=new if f==target else f.read_text()
+                            m=re.search(r"^bool fscrypt_mergeable_bio_bh\(",u,re.M)
+                            if not m:continue
+                            end=u.find("\n}",m.start())
+                            body=u[m.start():end]
+                            match=re.search(r"(\tif \(!bh_get_inode_and_lblk_num\([^\n]+\)\)\n\t\treturn )(!bio->bi_crypt_context|!bio_has_crypt_ctx\(bio\));",body)
+                            if match:
+                                body=body[:match.start()]+match[1]+match[2]+" &&\n\t\t       !bio_should_skip_dm_default_key(bio);"+body[match.end():]
+                                u=u[:m.start()]+body+u[end:]
+                                if f==target:new=u
+                                else:f.write_text(u)
+                                changed=new
+                                break
+                    if changed is None:
+                        print("FScrypt helpers inventory:",flush=True)
+                        for f in (source/"fs/crypto").glob("*.c"):
+                            u=f.read_text()
+                            for m in re.finditer(r"^(?:void|bool) fscrypt_(?:set_bio_crypt_ctx|mergeable_bio)(?:_bh)?\(",u,re.M):
+                                end=u.find("\n}",m.start())
+                                print(str(f.relative_to(source))+"\n"+u[m.start():end+2],flush=True)
             elif rel=="fs/f2fs/data.c.rej":
                 # Preserve raw ciphertext GC behavior, including the skip
                 # flag equality check. Only substitute the actual folio field
@@ -97,6 +147,20 @@ else:
                     if t.count(first)==1 and t.count(second)==1 and "fscrypt_inode_should_skip_dm_default_key(inode)" in additions and deletes==["-\t\treturn !bio_has_crypt_ctx(bio);"]:
                         changed=t.replace(first,first+"\n\telse if (fscrypt_inode_should_skip_dm_default_key(inode))\n\t\tbio_set_skip_dm_default_key(bio);",1).replace(second,f"\tif (fio && fio->{field})\n\t\treturn !bio_has_crypt_ctx(bio) &&\n\t\t\t(bio_should_skip_dm_default_key(bio) ==\n\t\t\t fscrypt_inode_should_skip_dm_default_key(inode));",1)
                         break
+            if changed is None and rel=="fs/f2fs/data.c.rej":
+                # The new API uses byte positions rather than block indices.
+                # Preserve the actual call arguments verbatim.
+                first=re.search(r"(\tif \(!fio \|\| !fio->(encrypted_page|encrypted_folio)\)\n\t\tfscrypt_set_bio_crypt_ctx\(bio, inode, [^\n]+?\);)",t)
+                if first:
+                    field=first[2]
+                    second=re.search(r"\tif \(fio && fio->"+field+r"\)\n\t\treturn !bio_has_crypt_ctx\(bio\);",t)
+                    if second and deletes==["-\t\treturn !bio_has_crypt_ctx(bio);"]:
+                        changed=t[:second.start()]+second[0][:-1]+" &&\n\t\t\t(bio_should_skip_dm_default_key(bio) ==\n\t\t\t fscrypt_inode_should_skip_dm_default_key(inode));"+t[second.end():]
+                        changed=changed.replace(first[0],first[0]+"\n\telse if (fscrypt_inode_should_skip_dm_default_key(inode))\n\t\tbio_set_skip_dm_default_key(bio);",1)
+                if changed is None:
+                    for m in re.finditer(r"^static (?:void|bool) f2fs_(?:set_bio_crypt_ctx|crypt_mergeable_bio)\(",t,re.M):
+                        end=t.find("\n}",m.start())
+                        print(t[m.start():end+2],flush=True)
             if changed is not None:
                 target.write_text(changed)
                 p.unlink()

@@ -1,0 +1,3 @@
+# Audit 050 — F2FS and buffer-head integration
+
+Run 47827656915 confirmed five integration resolutions; FScrypt set/merge functions use loff_t byte offsets and unified crypto. F2FS calls fscrypt_set_bio_crypt_ctx with multiline (loff_t)first_idx << inode->i_blkbits. Commit 4c7b4b1618ed15aabac83438f77712ee7b764d50 corrects that exact anchor and expands the buffer-head helper lookup to all fs C sources, including static definitions. If absent or changed, it inventories current callers and stops rather than waiving the original merge constraint. Commit c00e5979e3ae8053f51120df27ae38e5f0d3da07 triggers the next build. Compilation, actual encryption semantics and runtime tests remain open. No flash. Workflow: [{"id":47829553715,"status":"in_progress","conclusion":null}].

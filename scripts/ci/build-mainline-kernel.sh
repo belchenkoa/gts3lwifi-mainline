@@ -62,7 +62,7 @@ for p in "${SOURCES[@]:2}"; do
   echo "Applying $p"
   patch --batch --forward -p1 < "$RECIPE/$p"
 done
-# Experimental accounting port, using the verified patches from audit 47792934308.
+# Experimental accounting port, using verified ACK patches and reviewed context rebases from runs 47794240977 and 47797414025.
 # Failure preserves the new source and exact rejects; no invalid kernel is built.
 python3 "$ROOT/scripts/ci/apply-ack-accounting.py" "$ART"
 cp "$RECIPE/${SOURCES[1]}" .config

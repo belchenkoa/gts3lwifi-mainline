@@ -7,18 +7,19 @@ cd "$D"
 echo 'deb [arch=arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://ports.ubuntu.com/ubuntu-ports jammy main universe' > sources.list
 opts=(-o "Dir::Etc::sourcelist=$PWD/sources.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o "Dir::Cache=$PWD/cache" -o APT::Architecture=arm64 -o APT::Architectures=arm64)
 apt-get "${opts[@]}" update
-apt-get "${opts[@]}" download e2fsprogs:arm64 libext2fs2:arm64 libcom-err2:arm64 libblkid1:arm64 libuuid1:arm64 libc6:arm64 libss2:arm64
+apt-get "${opts[@]}" download util-linux:arm64 e2fsprogs:arm64 libext2fs2:arm64 libcom-err2:arm64 libblkid1:arm64 libuuid1:arm64 libc6:arm64 libss2:arm64
 for p in *.deb; do dpkg-deb -x "$p" root; done
 sha256sum *.deb > "$OUT/maintenance-dependencies.txt"
 cp "$BB" rd/bin/busybox
 cp root/sbin/e2fsck rd/bin/e2fsck
+cp root/sbin/blkid rd/bin/blkid
 cp root/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 rd/lib/
 python3 - "$D" <<'PY'
 from pathlib import Path
 import subprocess,re,sys,shutil
 d=Path(sys.argv[1])
 dirs=[d/'root/lib/aarch64-linux-gnu',d/'root/usr/lib/aarch64-linux-gnu']
-todo=[d/'rd/bin/e2fsck',d/'rd/lib/ld-linux-aarch64.so.1']
+todo=[d/'rd/bin/e2fsck',d/'rd/bin/blkid',d/'rd/lib/ld-linux-aarch64.so.1']
 seen=set()
 while todo:
     p=todo.pop()
@@ -33,7 +34,7 @@ while todo:
         dst=d/'rd/lib'/name
         shutil.copyfile(src,dst)
         todo.append(dst)
-print('ARM64 e2fsck dependency closure:',sorted(seen))
+print('ARM64 e2fsck and blkid dependency closure:',sorted(seen))
 PY
 # The previous hardware log proves MSM DRM and the AMOLED panel are modular.
 # Use the exact uncompressed module tree from this package.
@@ -105,7 +106,7 @@ rc=$?
 echo "E2FSCK EXIT: $rc"
 stop 'Check complete. Photograph output. Return to lk2nd manually.'
 INIT
-chmod 755 rd/init rd/bin/busybox rd/bin/e2fsck rd/lib/ld-linux-aarch64.so.1
+chmod 755 rd/init rd/bin/busybox rd/bin/e2fsck rd/bin/blkid rd/lib/ld-linux-aarch64.so.1
 sh -n rd/init
 cp rd/init "$OUT/maintenance-init.txt"
 (cd rd; find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > ramdisk.gz
@@ -138,10 +139,11 @@ new="""grep -q mmcblk0p47 /proc/mounts && stop 'Partition mounted'
 [ -z "$(ls /sys/class/block/mmcblk0p47/holders)" ] || stop 'Partition has holders'
 blockdev --setro "$P" || stop 'Cannot set block device read-only'
 [ "$(blockdev --getro "$P")" = 1 ] || stop 'Read-only guard failed'
-info=$(blkid "$P") || stop 'Cannot identify filesystem'
-echo "$info"
-echo "$info" | grep -q ' LABEL="gsistore"' || stop 'Wrong filesystem label'
-echo "$info" | grep -q ' TYPE="ext4"' || stop 'Wrong filesystem type'
+label=$(/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/blkid -p -s LABEL -o value "$P") || stop 'Cannot identify filesystem label'
+fstype=$(/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/blkid -p -s TYPE -o value "$P") || stop 'Cannot identify filesystem type'
+echo "Filesystem: $label ($fstype)"
+[ "$label" = gsistore ] || stop 'Wrong filesystem label'
+[ "$fstype" = ext4 ] || stop 'Wrong filesystem type'
 echo 'PRE-REPAIR READ ONLY CHECK'
 /lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"
 rc=$?

@@ -1,0 +1,3 @@
+# Audit 067 — repair filesystem identification
+
+Physical run of repair image from 48066965829 stopped at /init line 30: blkid: not found; Cannot identify filesystem. The guard stopped execution before enabling writes or invoking repair. Display and earlier guards worked. BusyBox does not supply blkid in this image. Include ARM64 util-linux blkid explicitly from signed Jammy package source, check its ELF dependency closure alongside e2fsck, invoke with bundled loader and direct low-level probe (-p), require exact label gsistore and type ext4 independently. Preserve read-only precheck, preen-only repair, postcheck, exact model/partition/size guards. No automatic flashing. Runtime validation still required.

@@ -188,3 +188,43 @@ p=sys.argv[1]
 with open(p,'rb') as f: assert f.read(8)==b'ANDROID!'
 assert os.path.getsize(p)<=75497472
 PY
+
+# Independent integrity check, no writes, using the proven maintenance init.
+python3 - "$OUT/maintenance-init.txt" rd/init <<'PY'
+from pathlib import Path
+import sys
+s=Path(sys.argv[1]).read_text()
+old="stop 'Check complete. Photograph output. Return to lk2nd manually.'"
+new="""[ "$rc" = 0 ] || stop 'Outer filesystem not clean'
+mkdir -p /store
+mount -t ext4 -o ro,noload "$P" /store || stop 'Read-only mount failed'
+bad=0
+for name in system vendor userdata log; do
+    f=/store/android/$name.img
+    [ -f "$f" ] && [ ! -L "$f" ] || stop "Missing or unexpected $name image"
+    echo "IMAGE $name bytes=$(wc -c < "$f")"
+    /lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$f"
+    rc=$?
+    echo "IMAGE $name FSCK EXIT: $rc"
+    [ "$rc" = 0 ] || bad=1
+    case "$name" in
+      system|vendor) /bin/busybox sha256sum "$f" || bad=1 ;;
+    esac
+done
+umount /store || stop 'Unmount failed'
+echo "NESTED CHECK STATUS: $bad"
+stop 'Integrity check complete. Photograph hashes and exit codes. Return to lk2nd manually.'"""
+assert s.count(old)==1
+s=s.replace(old,new).replace("echo 'T825 MAINTENANCE - READ ONLY'","echo 1 > /proc/sys/kernel/printk\necho 'T825 INTEGRITY - READ ONLY'")
+Path(sys.argv[2]).write_text(s)
+PY
+sh -n rd/init
+cp rd/init "$OUT/integrity-init.txt"
+(cd rd; find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > integrity-ramdisk.gz
+python3 "$MK" --kernel kernel --ramdisk integrity-ramdisk.gz --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused msm.separate_gpu_kms=1 sysctl.kernel.firmware_config.ignore_sysfs_fallback=1 printk.devkmsg=on panic=10 loglevel=4 log_buf_len=8M' --base 0x80000000 --kernel_offset 0x00008000 --ramdisk_offset 0x02200000 --tags_offset 0x02000000 --second_offset 0x00f00000 --pagesize 4096 --output "$OUT/boot-gts3llte-integrity.img"
+python3 - "$OUT/boot-gts3llte-integrity.img" <<'PY'
+import os,sys
+p=sys.argv[1]
+with open(p,'rb') as f: assert f.read(8)==b'ANDROID!'
+assert os.path.getsize(p)<=75497472
+PY

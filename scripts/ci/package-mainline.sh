@@ -158,7 +158,7 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img boot-gts3llte-integrity.img integrity-init.txt repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 cd "$ROOT"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" package-current "$W" "$OUT"
 echo "Normal, diagnostic, read-only maintenance and separately named repair boot candidates prepared. No device writes by CI."

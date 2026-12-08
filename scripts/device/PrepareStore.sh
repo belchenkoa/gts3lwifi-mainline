@@ -15,6 +15,7 @@ done
 [[ -f "$KIT/gsi-source-commit.txt" && -f "$KIT/standalone-source-commit.txt" ]] || { echo 'Missing provenance files' >&2; exit 2; }
 [[ "$(cat "$KIT/gsi-source-commit.txt")" == '29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba' ]] || { echo 'Unexpected upstream commit' >&2; exit 2; }
 [[ "$(cat "$KIT/standalone-source-commit.txt")" == '110dc982c69203640a90ae827c6257a7eeebd311' ]] || { echo 'Unexpected vendor standalone source' >&2; exit 2; }
+printf '%s  %s\n' 'd06c66e45c6d1e8d61b45d1261a65cb7ccf2e7946739602011e500a12ae55ad6' "$KIT/system-td-arm64-vanilla.img.xz" | sha256sum -c -
 BOOTSIZE=$(stat -c %s "$KIT/boot-gts3llte.img")
 ((BOOTSIZE <= 75497472)) || { echo 'boot too large' >&2; exit 2; }
 mkdir -p "$(dirname "$OUT")"

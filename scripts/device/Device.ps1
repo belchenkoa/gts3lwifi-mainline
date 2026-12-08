@@ -125,18 +125,17 @@ try {
    Capture 'vintf.txt' @('shell','ls -l /vendor/etc/vintf /system/etc/vintf 2>&1; getprop | grep -Ei "vintf|vndk|treble"')
    Capture 'selinux.txt' @('shell','getenforce; dmesg | grep -i "avc:" | tail -n 150')
    Capture 'tombstones.txt' @('shell','ls -l /data/tombstones /data/anr 2>&1')
-   # Pull actual crash/pstore artifacts only when permissions permit; preserve all other logs on failure.
-   foreach($entry in @(
-    @{src='/data/tombstones';dst='tombstones-files'},
-    @{src='/sys/fs/pstore';dst='pstore-files'},
-    @{src='/mnt/vendor/store/android/boot.prev.log';dst='boot-prev-file.log'}
-   )){
+   # Best-effort pull of crash artifacts. Never abort already collected evidence.
+   foreach($pullPath in @('/data/tombstones','/sys/fs/pstore','/mnt/vendor/store/android/boot.prev.log')){
+    $dest='boot-prev-file.log'
+    if($pullPath -eq '/data/tombstones'){$dest='tombstones-files'}
+    if($pullPath -eq '/sys/fs/pstore'){$dest='pstore-files'}
     try{
-     $target=Join-Path $RunFolder $entry.dst
-     $result=ADB @('pull',$entry.src,$target) 60 $true
-     if($result.code -eq 0){$Report.checks["pull:$($entry.dst)"]='saved'}
-     else{$Report.unavailable+="pull $($entry.dst) (permission or missing)"}
-    }catch{$Report.unavailable+="pull $($entry.dst) unavailable"}
+     $target=Join-Path $RunFolder $dest
+     $result=ADB @('pull',$pullPath,$target) 60 $true
+     if($result.code -eq 0){$Report.checks["pull:$dest"]='saved'}
+     else{$Report.unavailable+="pull $dest unavailable or permission denied"}
+    }catch{$Report.unavailable+="pull $dest unavailable"}
    }
    Capture 'vintf-selinux-logcat.txt' @('shell','logcat -d -b all | grep -Ei "vintf|avc: denied|selinux|hwservicemanager|servicemanager" | tail -n 400') 65
    Capture 'thermal-sysfs.txt' @('shell','for f in /sys/class/thermal/thermal_zone*/temp; do echo "$f"; cat "$f" 2>/dev/null; done')
@@ -160,13 +159,13 @@ try {
  } elseif($Mode -eq 'smoke'){
   if($Report.device -ne 'device'){throw 'ADB unavailable; no reboot is attempted'}
   $limit=(Get-Date).AddSeconds($BootWaitSeconds)
-  $boot='0';$lastBootId='';$restarts=0;$unavailable=0
-  do{
+  $boot='0'; $lastBootId=''; $restarts=0; $unavailable=0
+  while((Get-Date) -lt $limit){
    try{
-    $id=(ADB @('shell','cat','/proc/sys/kernel/random/boot_id') 12 $true).text.Trim()
-    if($id -match '^[a-fA-F0-9-]{36}$'){
-     if($lastBootId -and $id -ne $lastBootId){$restarts++}
-     $lastBootId=$id
+    $bootId=(ADB @('shell','cat','/proc/sys/kernel/random/boot_id') 12 $true).text.Trim()
+    if($bootId -match '^[a-fA-F0-9-]{36}$'){
+     if($lastBootId -and $bootId -ne $lastBootId){$restarts++}
+     $lastBootId=$bootId
     }
    }catch{$unavailable++}
    $Report.checks.observedKernelRestarts=$restarts
@@ -175,7 +174,7 @@ try {
    catch{$boot='unavailable';$unavailable++}
    if($boot -eq '1'){break}
    Start-Sleep -Seconds 5
-  }while((Get-Date) -lt $limit)
+  }
   $Report.checks.usbAdbProbeFailures=$unavailable
   if($boot -ne '1'){throw 'Boot timeout; bootloop possible but not independently proven'}
   $Report.checks.kernel=(ADB @('shell','uname','-r')).text.Trim()

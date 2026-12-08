@@ -118,3 +118,71 @@ p=sys.argv[1]
 with open(p,'rb') as f: assert f.read(8)==b'ANDROID!'
 assert os.path.getsize(p)<=75497472
 PY
+
+# Separate, conspicuously named repair candidate. Booting it is a write
+# operation; never select it automatically or flash it persistently.
+python3 - rd/init <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text()
+old="""blockdev --setro "$P" || stop 'Cannot set block device read-only'
+[ "$(blockdev --getro "$P")" = 1 ] || stop 'Read-only guard failed'
+grep -q mmcblk0p47 /proc/mounts && stop 'Partition mounted'
+echo 'Checking unmounted userdata; no repair will be performed.'
+/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"
+rc=$?
+echo "E2FSCK EXIT: $rc"
+stop 'Check complete. Photograph output. Return to lk2nd manually.'"""
+new="""grep -q mmcblk0p47 /proc/mounts && stop 'Partition mounted'
+[ -z "$(ls /sys/class/block/mmcblk0p47/holders)" ] || stop 'Partition has holders'
+blockdev --setro "$P" || stop 'Cannot set block device read-only'
+[ "$(blockdev --getro "$P")" = 1 ] || stop 'Read-only guard failed'
+info=$(blkid "$P") || stop 'Cannot identify filesystem'
+echo "$info"
+echo "$info" | grep -q ' LABEL="gsistore"' || stop 'Wrong filesystem label'
+echo "$info" | grep -q ' TYPE="ext4"' || stop 'Wrong filesystem type'
+echo 'PRE-REPAIR READ ONLY CHECK'
+/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"
+rc=$?
+echo "PRECHECK EXIT: $rc"
+case "$rc" in
+    0) stop 'Filesystem already clean. No repair needed.' ;;
+    4) ;;
+    *) stop 'Unexpected precheck status; no writes performed.' ;;
+esac
+blockdev --setrw "$P" || stop 'Cannot enable writes for repair'
+[ "$(blockdev --getro "$P")" = 0 ] || stop 'Write guard failed'
+echo 'REPAIR: e2fsck preen only, no forced yes'
+/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -p "$P"
+rc=$?
+sync
+blockdev --setro "$P" || stop 'Cannot restore block read-only'
+[ "$(blockdev --getro "$P")" = 1 ] || stop 'Read-only guard failed'
+echo "REPAIR EXIT: $rc"
+case "$rc" in
+    0|1|2|3) ;;
+    *) stop 'Repair incomplete or failed; do not boot Android.' ;;
+esac
+echo 'POST-REPAIR READ ONLY CHECK'
+/lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"
+rc=$?
+echo "POSTCHECK EXIT: $rc"
+[ "$rc" = 0 ] || stop 'Filesystem not clean; do not boot Android.'
+stop 'Repair verified clean. Photograph output. Return to lk2nd manually.'"""
+assert s.count(old)==1
+s=s.replace(old,new).replace('T825 MAINTENANCE - READ ONLY','T825 REPAIR - USERDATA WRITE ENABLED FOR PREEN')
+# Avoid display log spam after the console is available.
+s=s.replace("echo 'T825 REPAIR - USERDATA WRITE ENABLED FOR PREEN'","echo 1 > /proc/sys/kernel/printk\necho 'T825 REPAIR - USERDATA WRITE ENABLED FOR PREEN'")
+p.write_text(s)
+PY
+sh -n rd/init
+cp rd/init "$OUT/repair-init.txt"
+(cd rd; find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > repair-ramdisk.gz
+python3 "$MK" --kernel kernel --ramdisk repair-ramdisk.gz --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused msm.separate_gpu_kms=1 sysctl.kernel.firmware_config.ignore_sysfs_fallback=1 printk.devkmsg=on panic=10 loglevel=4 log_buf_len=8M' --base 0x80000000 --kernel_offset 0x00008000 --ramdisk_offset 0x02200000 --tags_offset 0x02000000 --second_offset 0x00f00000 --pagesize 4096 --output "$OUT/boot-gts3llte-repair.img"
+python3 - "$OUT/boot-gts3llte-repair.img" <<'PY'
+import os,sys
+p=sys.argv[1]
+with open(p,'rb') as f: assert f.read(8)==b'ANDROID!'
+assert os.path.getsize(p)<=75497472
+PY

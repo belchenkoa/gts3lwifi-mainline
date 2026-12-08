@@ -1,0 +1,2 @@
+# Audit 078 — vendor iteration 19 standalone integration
+Raw vendor run 48146920171 passed; overlay APK installed, IIO sub-HAL rebuilt. Use exact new vendor commit and package 48142321498-1 (hardware-confirmed audio/sensors boot). Package's prior FCM evidence remains historical only; new vendor needs separate compatibility audit before device testing. Preserve original artifacts. Offline ext4 and payload verification; no installation or device writes.

@@ -4,8 +4,9 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/vendor-47625322913-1"
-P="$BASE/artifacts/package-47992348164-1"
+V="$BASE/artifacts/vendor-48146920171-1"
+P="$BASE/artifacts/package-48142321498-1"
+OLDV="$BASE/artifacts/vendor-47625322913-1"
 AOSP="$BASE/aosp15"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 OUT="$BASE/artifacts/standalone-$ID"
@@ -18,8 +19,13 @@ sha256sum -c "$P/input-manifest-SHA256SUMS"
 cmp "$P/kernel-source-commit.txt" "$K/source-commit.txt"
 test "$(cat "$P/fcm-experimental-exit.txt")" = 0
 grep -Fxq "kernel=$K" "$P/fcm-input-artifacts.txt"
-grep -Fxq "vendor=$V" "$P/fcm-input-artifacts.txt"
-test "$(cat "$P/vendor-input.txt")" = "$V/vendor.img"
+grep -Fxq "vendor=$OLDV" "$P/fcm-input-artifacts.txt"
+test "$(cat "$P/vendor-input.txt")" = "$OLDV/vendor.img"
+test "$(cat "$V/source-commit.txt")" = "604f31739720e8329b903200519cb16eecb16733"
+# Package FCM evidence applies to old vendor only, not this new image.
+printf '%s\n' "Historical package audit only; new vendor requires fresh VINTF audit." > "$OUT/fcm-status.txt"
+sha256sum "$V/SHA256SUMS" > "$OUT/raw-vendor-manifest-SHA256SUMS"
+cp "$V/source-commit.txt" "$OUT/raw-vendor-source-commit.txt"
 cp "$P/kernel-source-commit.txt" "$P/fcm-input-artifacts.txt" "$P/fcm-experimental-exit.txt" "$P/input-manifest-SHA256SUMS" "$OUT/"
 sha256sum "$P/SHA256SUMS" > "$OUT/package-manifest-SHA256SUMS"
 REL=$(cat "$K/kernel.release")
@@ -163,10 +169,14 @@ if grep -R -qE '^/vendor/firmware[^[:space:]]*[[:space:]]+u:object_r:vendor_firm
 fi
 python3 "$ROOT/scripts/ci/standalone-overlay.py" "$IMG" "$ST" "$W" "$FW_CONTEXT"
 e2fsck -fn "$IMG" | tee "$OUT/ext4-check.log"
-cp "$P/boot-gts3llte.img" "$OUT/"
+cp "$P/boot-gts3llte-audio-sensors.img" "$OUT/boot-gts3llte.img"
+# Assert the new vendor payload is actually present in the offline image.
+for f in /overlay/Gts3BrightnessOverlay.apk /lib64/android.hardware.sensors@2.1-gts3-iio-subhal.so /bin/gts3-audio-init.sh; do
+  debugfs -R "stat $f" "$IMG" 2>&1 | tee -a "$OUT/new-vendor-payload.txt" | grep -q "Inode:"
+done
 cp "$P/gsi-source-commit.txt" "$OUT/"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 git -C "$ROOT" rev-parse HEAD > "$OUT/source-commit.txt"
-printf '%s\n' "EXPERIMENTAL: no hardware test, no installer, no GSI. SELinux permissive and unencrypted data remain upstream limitations. Do not flash." > "$OUT/STATUS.txt"
-(cd "$OUT"; sha256sum vendor.img boot-gts3llte.img kernel.release gsi-source-commit.txt source-commit.txt firmware-package-versions.txt firmware-package-SHA256SUMS kernel-source-commit.txt fcm-input-artifacts.txt fcm-experimental-exit.txt input-manifest-SHA256SUMS package-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+printf '%s\n' "EXPERIMENTAL: new vendor not yet VINTF-audited or hardware-tested. Historical FCM evidence is for prior vendor. SELinux permissive and unencrypted data remain limitations. Do not flash." > "$OUT/STATUS.txt"
+(cd "$OUT"; sha256sum vendor.img boot-gts3llte.img kernel.release gsi-source-commit.txt source-commit.txt firmware-package-versions.txt firmware-package-SHA256SUMS kernel-source-commit.txt fcm-input-artifacts.txt fcm-experimental-exit.txt input-manifest-SHA256SUMS package-manifest-SHA256SUMS raw-vendor-manifest-SHA256SUMS raw-vendor-source-commit.txt fcm-status.txt new-vendor-payload.txt STATUS.txt > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Standalone vendor candidate: $OUT"

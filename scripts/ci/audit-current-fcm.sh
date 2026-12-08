@@ -5,13 +5,24 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/vendor-47625322913-1"
-KIT="$BASE/artifacts/test-kit-47378496852-1"
+V="$BASE/artifacts/standalone-48001045700-1"
+KIT="$BASE/artifacts/test-kit-48001449954-1"
 ART="$BASE/artifacts/fcm-audit-$ID"
 mkdir -p "$ART" "$BASE/logs"
 exec > >(tee "$BASE/logs/fcm-audit-$ID.log" "$ART/audit.log") 2>&1
 trap 'rc=$?; echo "FCM audit exit: $rc"; exit "$rc"' EXIT
 for p in "$K" "$V" "$KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
+test "$(cat "$KIT/source-commit.txt")" = "7e6f8b92ba0afe61f3d73d2e971d33be46d7de6e"
+cmp "$KIT/kernel-source-commit.txt" "$K/source-commit.txt"
+cmp "$KIT/kernel.release" "$K/kernel.release"
+cmp "$KIT/standalone-source-commit.txt" "$V/source-commit.txt"
+cmp "$KIT/vendor.img" "$V/vendor.img"
+cmp "$KIT/boot-gts3llte.img" "$V/boot-gts3llte.img"
+sha256sum -c "$KIT/input-manifest-SHA256SUMS"
+sha256sum -c "$KIT/package-manifest-SHA256SUMS"
+sha256sum -c "$KIT/standalone-manifest-SHA256SUMS"
+sha256sum "$KIT/SHA256SUMS" "$K/SHA256SUMS" "$V/SHA256SUMS" > "$ART/final-input-manifests.txt"
+grep -qx 'ro.build.version.sdk=36' "$KIT/system-build.prop"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 df -h "$BASE"
 test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480
@@ -32,17 +43,9 @@ printf '%s\n' 'Not applicable: post-port kernel; original probe retained in fcm-
 
 grep -E '^CONFIG_(MEMFD_CREATE|MEMFD_ASHMEM_SHIM|SHMEM|TASKSTATS|TASK_DELAY_ACCT|SCHEDSTATS|NF_CONNTRACK|PM_AUTOSLEEP|FS_ENCRYPTION|DM_CRYPT)=' "$K/kernel.config" | tee "$ART/feature-evidence.txt"
 
-# Reuse the already validated system image and host tools, but use the
-# newly built raw vendor for the HAL/FCM check. This is not a flashable kit.
-export VALIDATION_KIT="$ART/validation-input"
-mkdir -p "$VALIDATION_KIT"
-cp --reflink=auto "$KIT/system-td-arm64-vanilla.img.xz" "$VALIDATION_KIT/"
-if [[ "$(od -An -tx1 -N4 "$V/vendor.img" | tr -d ' \n')" == 3aff26ed ]]; then
-  "$BASE/aosp15/out/host/linux-x86/bin/simg2img" "$V/vendor.img" "$VALIDATION_KIT/vendor.img"
-else
-  cp --sparse=always "$V/vendor.img" "$VALIDATION_KIT/vendor.img"
-fi
-(cd "$VALIDATION_KIT"; sha256sum vendor.img system-td-arm64-vanilla.img.xz > SHA256SUMS)
+# Audit the exact immutable final kit, not a reconstruction from raw vendor.
+# The validator extracts files into its own scratch directory.
+export VALIDATION_KIT="$KIT"
 # Generate a private copy of the existing validator; do not alter its
 # actual checkvintf arguments or pretend Linux 7.3 is another version.
 python3 - "$ROOT/scripts/ci/validate-t825-kit.sh" "$ART" <<'PY'
@@ -161,7 +164,7 @@ timeout --kill-after=15s 10m "$CHECK" --check-compat \
 local_rc=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$local_rc" > "$ART/mainline-policy-exit.txt"
-(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt input-artifacts.txt kernel.release source-commit.txt fcm-config-resolution.txt fcm-config-remaining.txt dm-api-port.txt ack-probe-status.txt fcm-conditional-resolution.txt fcm-conditional-kconfig.txt pan-cfi-source-evidence.txt stack-init-kconfig.txt stack-init-compiler-evidence.txt > SHA256SUMS)
+(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt input-artifacts.txt kernel.release source-commit.txt fcm-config-resolution.txt fcm-config-remaining.txt dm-api-port.txt ack-probe-status.txt fcm-conditional-resolution.txt fcm-conditional-kconfig.txt pan-cfi-source-evidence.txt stack-init-kconfig.txt stack-init-compiler-evidence.txt final-input-manifests.txt > SHA256SUMS)
 echo "Upstream: $rc; inherited: $down_rc; local experimental: $local_rc"
 echo "No system image changed. No installation approval or Android certification."
 exit "$local_rc"

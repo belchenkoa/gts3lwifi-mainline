@@ -15,7 +15,7 @@ $items=@(Get-ChildItem -LiteralPath $root -Force | Where-Object {
 })
 if($items.Count -eq 0){Write-Output 'No old diagnostic log items';exit 0}
 foreach($item in $items){
- if($item.DirectoryName -ne $root){throw 'Safety refusal: path escaped designated logs root'}
+ if((Split-Path -Parent $item.FullName) -ine $root){throw 'Safety refusal: path escaped designated logs root'}
  if($Execute){
   Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
   Write-Output "Removed old diagnostic log: $($item.Name)"

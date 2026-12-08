@@ -7,7 +7,7 @@ OUT="$2"
 CAP="$3"
 if [[ ! "$CAP" =~ ^[0-9]+$ ]] || ((CAP != 26226966016)); then echo 'Unexpected T825 userdata capacity' >&2; exit 2; fi
 if [[ -e "$OUT" ]]; then echo 'Output already exists; preserve successful kits' >&2; exit 2; fi
-for t in sha256sum mke2fs img2simg xz truncate stat du cp mktemp awk od; do command -v "$t"; done
+for t in sha256sum mke2fs img2simg simg2img xz truncate stat du cp mktemp awk od; do command -v "$t"; done
 for p in SHA256SUMS boot-gts3llte.img vendor.img system-td-arm64-vanilla.img.xz; do
   [[ -f "$KIT/$p" ]] || { echo "Missing $p" >&2; exit 2; }
 done
@@ -24,6 +24,11 @@ trap 'echo "Partial stage retained for inspection: $STAGE" >&2' ERR
 mkdir -p "$STAGE/root/android" "$STAGE/release"
 R="$STAGE/root/android"
 xz -dc "$KIT/system-td-arm64-vanilla.img.xz" > "$R/system.img"
+SPARSE_MAGIC=$(od -An -tx1 -N4 "$R/system.img" | tr -d ' \n')
+if [[ "$SPARSE_MAGIC" == '3aff26ed' ]]; then
+  simg2img "$R/system.img" "$STAGE/system.raw"
+  mv "$STAGE/system.raw" "$R/system.img"
+fi
 MAGIC=$(od -An -tx1 -j1080 -N2 "$R/system.img" | tr -d ' \n')
 [[ "$MAGIC" == '53ef' ]] || { echo 'Unknown system image filesystem (expected raw ext4)' >&2; exit 2; }
 cp --sparse=always "$KIT/vendor.img" "$R/vendor.img"

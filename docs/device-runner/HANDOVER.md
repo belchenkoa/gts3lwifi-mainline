@@ -34,15 +34,15 @@ The upstream gsi/ramdisk/init (commit 29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba) 
 
 ## Workflows
 
-- .github/workflows/device-preflight.yml: safe preflight; push on specific device-related paths to android-mainline-t825 plus declared workflow_dispatch.
-- .github/workflows/device-diagnostics.yml: read-only collection; workflow_dispatch only.
-- .github/workflows/device-smoke-test.yml: non-destructive boot check; workflow_dispatch only.
+- .github/workflows/device-preflight.yml: safe preflight; push only on docs/device-runner/requests/preflight.request in android-mainline-t825 plus declared workflow_dispatch.
+- .github/workflows/device-diagnostics.yml: read-only collection; push on docs/device-runner/requests/diagnostics.request, plus declared workflow_dispatch.
+- .github/workflows/device-smoke-test.yml: non-destructive boot check; push on docs/device-runner/requests/smoke.request, plus declared workflow_dispatch.
 - .github/workflows/device-flash.yml: checksum and explicit approval fields; hard fail with NO FLASH, even if correctly filled.
 - .github/workflows/device-static-check.yml: GitHub-hosted syntax/safety validation on trusted branch pushes; NO physical device access.
 
 All use self-hosted/Windows/X64/t825-device, shared concurrency t825-physical, cancel-in-progress false, contents: read, pinned checkout and upload actions, no PR trigger, repository/branch/actor checks, timeouts. They upload only a redacted device-output/public-summary.json with seven-day retention; raw logs remain in C:\T825-Device\logs. Do not upload personal/sensitive logs to a public repo.
 
-**GitHub limitation:** workflow_dispatch can only be used when the workflow file is present on the DEFAULT branch. The current default branch is main, and these files were deliberately added ONLY to android-mainline-t825. Thus manual Actions UI/gh workflow run --ref cannot yet be assumed to work; registering minimal dispatchers on main requires a separate owner decision. The linked GitHub connector does NOT expose the API to create a new workflow_dispatch run. Trusted push can queue the preflight workflow on the development branch, but this is not physical validation until Windows runner is online and the job succeeds. Do not merge firmware changes into main to work around this limitation.
+**GitHub limitation:** workflow_dispatch can only be used when the workflow file is present on the DEFAULT branch. The current default branch is main, and these files were deliberately added ONLY to android-mainline-t825. Thus manual Actions UI/gh workflow run --ref cannot yet be assumed to work; registering minimal dispatchers on main requires a separate owner decision. The linked GitHub connector does NOT expose the API to create a new workflow_dispatch run. For branch-only manual read-only execution WITHOUT touching main, create or update the specific request marker under docs/device-runner/requests/ in android-mainline-t825 and commit/push as belchenkoa. E.g. edit docs/device-runner/requests/diagnostics.request to a new unique UTC timestamp; this queues only diagnostics. Similarly preflight.request or smoke.request. GitHub web editor or GitHub connector create_file/update_file can make this trusted commit. Keep these marker files inert plaintext; they are not executed. There is NO marker trigger for flashing. Old queued read-only preflight jobs from infrastructure-development pushes (e.g. 48021998404) may remain: CANCEL them in Actions UI before attaching the runner to avoid unexpected read-only runs. The runner must be online before any read-only test can be considered validated. Do not merge firmware changes into main to work around this limitation.
 
 ## Kit build, transfer and retention
 

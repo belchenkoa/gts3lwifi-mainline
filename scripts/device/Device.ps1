@@ -159,19 +159,28 @@ try {
  } elseif($Mode -eq 'smoke'){
   if($Report.device -ne 'device'){throw 'ADB unavailable; no reboot is attempted'}
   $limit=(Get-Date).AddSeconds($BootWaitSeconds)
-  $boot='0'; $lastBootId=''; $restarts=0; $unavailable=0
+  $boot='0'
+  $lastBootId=''
+  $restarts=0
+  $unavailable=0
   while((Get-Date) -lt $limit){
-   try{
+   try {
     $bootId=(ADB @('shell','cat','/proc/sys/kernel/random/boot_id') 12 $true).text.Trim()
     if($bootId -match '^[a-fA-F0-9-]{36}$'){
-     if($lastBootId -and $bootId -ne $lastBootId){$restarts++}
+     if($lastBootId -and ($bootId -ne $lastBootId)){$restarts=$restarts+1}
      $lastBootId=$bootId
     }
-   }catch{$unavailable++}
+   } catch {
+    $unavailable=$unavailable+1
+   }
    $Report.checks.observedKernelRestarts=$restarts
    if($restarts -ge 2){throw 'Bootloop observed: multiple kernel boot IDs'}
-   try{$boot=(ADB @('shell','getprop','sys.boot_completed') 15 $true).text.Trim()}
-   catch{$boot='unavailable';$unavailable++}
+   try {
+    $boot=(ADB @('shell','getprop','sys.boot_completed') 15 $true).text.Trim()
+   } catch {
+    $boot='unavailable'
+    $unavailable=$unavailable+1
+   }
    if($boot -eq '1'){break}
    Start-Sleep -Seconds 5
   }

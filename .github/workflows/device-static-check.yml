@@ -39,3 +39,40 @@ jobs:
             exit 1
           fi
           grep -q 'FLASH DISABLED' scripts/device/Device.ps1
+
+  transfer-contract:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test immutable hash-verified Windows transfer (mock image headers only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=Join-Path $env:RUNNER_TEMP 'mock-source'
+          $kits=Join-Path $env:RUNNER_TEMP 'mock-kits'
+          New-Item -ItemType Directory -Force -Path $source | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $source 'boot-gts3llte.img'),[Text.Encoding]::ASCII.GetBytes('ANDROID!'))
+          [IO.File]::WriteAllBytes((Join-Path $source 'store.simg'),[byte[]]@(0x3a,0xff,0x26,0xed))
+          'test provenance' | Set-Content (Join-Path $source 'provenance.txt') -Encoding ascii
+          'test upstream digest' | Set-Content (Join-Path $source 'upstream-kit-SHA256SUMS') -Encoding ascii
+          $files=@('boot-gts3llte.img','store.simg','provenance.txt','upstream-kit-SHA256SUMS')
+          $lines=@($files | ForEach-Object {
+            $sum=(Get-FileHash (Join-Path $source $_) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$sum  $_"
+          })
+          $lines | Set-Content (Join-Path $source 'SHA256SUMS') -Encoding ascii
+          $digest=(Get-FileHash (Join-Path $source 'SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
+          ./scripts/device/VerifyTransfer.ps1 -Source $source -ManifestSha256 $digest -DestinationRoot $kits
+          $output=Join-Path $kits $digest
+          if (-not (Test-Path (Join-Path $output 'store.simg'))) { throw 'Transfer missing file' }
+          ./scripts/device/VerifyTransfer.ps1 -Source $source -ManifestSha256 $digest -DestinationRoot $kits
+          'TAMPERED' | Set-Content (Join-Path $source 'provenance.txt') -Encoding ascii
+          $denied=$false
+          try { ./scripts/device/VerifyTransfer.ps1 -Source $source -ManifestSha256 $digest -DestinationRoot $kits } catch { $denied=$true }
+          if (-not $denied) { throw 'Tampered source unexpectedly accepted' }
+          if (-not (Test-Path (Join-Path $output 'provenance.txt'))) { throw 'Good kit removed' }
+          Write-Host 'Immutable transfer and tamper gate passed'

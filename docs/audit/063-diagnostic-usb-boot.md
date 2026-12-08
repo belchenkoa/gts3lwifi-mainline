@@ -1,0 +1,5 @@
+# Audit 063 — diagnostic USB boot
+
+Physical SM-T825 reached visible mainline console and Android init; no adb enumeration. Userdata sparse write initially exceeded partition by 512 bytes, corrected by flooring to 4096; final sparse segment then stalled with USB no link. Exact completeness of userdata unknown. lk2nd fastboot recovered after reset. Recovery entry instead starts kernel; ramoops console staging returned no data. Do not rewrite userdata or recovery yet.
+
+Build a separate diagnostic boot using identical pinned kernel, DTB, upstream ramdisk and existing packaging path, USB=net (NCM) instead of USB=android. Preserve normal boot and all prior artifacts. Verify header, cmdline, capacity and SHA256. No automated flash. Upstream gsi-init provides USB-only root TCP shell on 172.16.42.1:23 after USB gadget setup and vendor/root handoff; availability on this tablet is unverified. Early failures before setup may still prevent logs. Windows NCM driver and host IP may require configuration. No exposure to Wi-Fi or public network intended. Final kit remains unchanged; only diagnostic boot may be installed after explicit approval.

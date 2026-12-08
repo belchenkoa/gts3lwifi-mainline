@@ -111,6 +111,17 @@ MK="$AOSP/system/tools/mkbootimg/mkbootimg.py"
 test -f "$MK"
 # No watchdog DT modification on the first offline build; no VKMS.
 MKBOOTIMG="$MK" BUSYBOX="$BB" USB=android sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte.img"
+# Separate diagnostic boot: same kernel, DTB and ramdisk, USB NCM instead of Android USB.
+MKBOOTIMG="$MK" BUSYBOX="$BB" USB=net sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte-debug.img"
+python3 - "$OUT/boot-gts3llte-debug.img" <<'PY'
+import os,sys
+p=sys.argv[1]
+with open(p,"rb") as f: h=f.read(4096)
+assert h[:8]==b"ANDROID!"
+assert b"gsi.usb=net" in h and b"gsi.usb=android" not in h
+assert os.path.getsize(p)<=75497472
+print("Diagnostic boot header, NCM cmdline and T825 boot capacity OK")
+PY
 python3 - "$OUT/boot-gts3llte.img" <<'PY'
 import sys,struct,os
 with open(sys.argv[1],"rb") as f:
@@ -133,5 +144,5 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Boot and integration inputs prepared. Standalone vendor assembly is not yet implemented; DO NOT FLASH."

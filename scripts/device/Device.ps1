@@ -169,7 +169,10 @@ try {
  Write-Warning $_.Exception.Message
 }finally{
  # Public report contains no serial, props, USB identifiers, or raw logs.
- Save ([ordered]@{mode=$Mode;device=$Report.device;status=$Report.status;bootSize=$Report.checks.bootSize;userdataSize=$Report.checks.userdataSize;unavailableCount=$Report.unavailable.Count}) (Join-Path $OutputDir 'public-summary.json')
+ $bootSizeValue=$null; $userdataSizeValue=$null
+ if($Report.checks.Contains('bootSize')){$bootSizeValue=$Report.checks['bootSize']}
+ if($Report.checks.Contains('userdataSize')){$userdataSizeValue=$Report.checks['userdataSize']}
+ Save ([ordered]@{mode=$Mode;device=$Report.device;status=$Report.status;bootSize=$bootSizeValue;userdataSize=$userdataSizeValue;unavailableCount=$Report.unavailable.Count}) (Join-Path $OutputDir 'public-summary.json')
  $private=Join-Path $LocalLogs ("report-"+(Get-Date -Format 'yyyyMMdd-HHmmss')+"-"+[guid]::NewGuid().ToString('n')+'.json')
  Save $Report $private
 }

@@ -38,6 +38,7 @@ The upstream gsi/ramdisk/init (commit 29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba) 
 - .github/workflows/device-diagnostics.yml: read-only collection; workflow_dispatch only.
 - .github/workflows/device-smoke-test.yml: non-destructive boot check; workflow_dispatch only.
 - .github/workflows/device-flash.yml: checksum and explicit approval fields; hard fail with NO FLASH, even if correctly filled.
+- .github/workflows/device-static-check.yml: GitHub-hosted syntax/safety validation on trusted branch pushes; NO physical device access.
 
 All use self-hosted/Windows/X64/t825-device, shared concurrency t825-physical, cancel-in-progress false, contents: read, pinned checkout and upload actions, no PR trigger, repository/branch/actor checks, timeouts. They upload only a redacted device-output/public-summary.json with seven-day retention; raw logs remain in C:\T825-Device\logs. Do not upload personal/sensitive logs to a public repo.
 
@@ -62,7 +63,7 @@ No auto flashing on commits. Each future write operation must be scoped to exact
 
 ## Actual checks, remaining blockers
 
-Confirmed by GitHub connector: repo is public, android-mainline-t825 exists, audit 48005077666 succeeded, upstream installer and gsi/ramdisk/init inspected, infrastructure files published in development branch. Existing offline kit remains marked experimental.
+Confirmed by GitHub connector: repo is public, android-mainline-t825 exists, audit 48005077666 succeeded, upstream installer and gsi/ramdisk/init inspected, infrastructure files published in development branch. Static GitHub-hosted syntax and hard-flash-denial gate succeeded at https://github.com/belchenkoa/gts3lwifi-mainline/actions/runs/48021837560 (job 147324566662). This is NOT a hardware test. Windows preflight jobs remain queued pending Windows runner registration. Existing offline kit remains marked experimental.
 
 Unverified: Windows service registration, physical USB in service account, actual PowerShell script execution on Windows, store.simg build and SHA256 verification, LAN/SMB/Tailscale transfer, real diagnostic retrieval, Android first boot or hardware functionality. No successful hardware workflow/run URL exists yet. The user must operate the Windows laptop and register the service using the one-time GitHub token. The GitHub connector cannot directly access the laptop.
 

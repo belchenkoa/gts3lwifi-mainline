@@ -18,7 +18,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check USB and device without writing
+      - name: Check service identity, platform tools and Windows USB drivers
+        shell: pwsh
+        run: ./scripts/device/Device.ps1 -Mode host -OutputDir host-output
+      - name: Check exact tablet identity and partition size without writing
         shell: pwsh
         run: ./scripts/device/Device.ps1 -Mode preflight -OutputDir device-output
       - name: Upload redacted summary only

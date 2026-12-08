@@ -1,0 +1,7 @@
+# Audit 064 — hardware stabilization roadmap
+
+First physical boot reached Android 16 SDK 36, sys.boot_completed=1, Linux 7.3.1, freedreno FD530. Diagnostic archive T825-20261208-150844.zip (not committed; contains private logs) confirms ext4 mmcblk0p47 bitmap checksum error group 195, ath10k board file -2, swapon invalid option -p, raw touch rotation mismatch. User touch order TL TL BL BR TR center swipe left-right. Preserve working kit and device runner files.
+
+P0: unmounted gsistore check, then separately approved repair or verified reinstall; improve sparse installer alignment and write validation, recovery/log extraction. P1: touchscreen orientation on T825 only, ZRAM (remove unsupported BusyBox priority flag), Wi-Fi exact board data. P2: frame pacing and CPU/GPU profiling, Bluetooth/audio, USB/recovery/suspend. P3: S Pen/cameras/sensors, LTE/GNSS, enforcing SELinux and encryption (mandatory before production). Each change requires static and physical checks; no automatic device writes.
+
+Iteration 1: build read-only maintenance ramdisk with signed Jammy ARM64 e2fsck and dependency closure; restrict to T825 exact userdata label and size, no mount and no repair, console result. Separately fix normal and NCM ramdisks' swapon invocation; no kernel/vendor rebuild. Preserve earlier artifacts; use conservative cleanup after verified packaging. Maintenance console visibility, binary runtime compatibility and physical checks remain unverified. No flash until explicit consent. Device still running first successful system; collect evidence before reboot.

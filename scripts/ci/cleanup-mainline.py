@@ -9,7 +9,7 @@ import sys
 
 base = (pathlib.Path.home() / "android/mainline").resolve()
 mode = sys.argv[1]
-if mode not in ("prior", "current"):
+if mode not in ("prior", "current", "package-current"):
     raise SystemExit("usage: cleanup-mainline.py prior|current [workspace artifact]")
 def verify(artifact):
     if artifact.is_symlink() or artifact.parent != base / "artifacts":
@@ -76,6 +76,14 @@ if mode == "prior":
         for p in base.glob("final-validation-"+id+".*"):
             if re.fullmatch(r"final-validation-"+re.escape(id)+r"\.[A-Za-z0-9]{6}",p.name):
                 remove(p)
+elif mode == "package-current":
+    p,artifact=map(pathlib.Path,sys.argv[2:])
+    if p.parent != base or not re.fullmatch(r"package-\d+-\d+\.[A-Za-z0-9]{6}",p.name):
+        raise RuntimeError("Not a CI package scratch path")
+    if artifact.name != p.name.rsplit(".",1)[0]:
+        raise RuntimeError("Workspace/artifact mismatch")
+    verify(artifact)
+    remove(p)
 elif mode == "current":
     p,artifact=map(pathlib.Path,sys.argv[2:])
     if p.parent != base/"kernel" or not re.fullmatch(r"build-\d+-\d+\.[A-Za-z0-9]{6}",p.name):

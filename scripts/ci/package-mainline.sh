@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 export LC_ALL=C
 BASE="$HOME/android/mainline"
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # CI runs on the dedicated packaging runner; local invocation is opt-in.
 export AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-${GITHUB_ACTIONS:+1}}"
 
@@ -28,6 +29,7 @@ cp "$AUDIT/input-artifacts.txt" "$OUT/fcm-input-artifacts.txt"
 cp "$AUDIT/mainline-policy-exit.txt" "$OUT/fcm-experimental-exit.txt"
 cp "$K/source-commit.txt" "$OUT/kernel-source-commit.txt"
 sha256sum "$K/SHA256SUMS" "$V/SHA256SUMS" "$AUDIT/SHA256SUMS" > "$OUT/input-manifest-SHA256SUMS"
+python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 REL=$(cat "$K/kernel.release")
 test -d "$K/modules/lib/modules/$REL"
 DTB=$(find "$K/dtbs" -name msm8996-samsung-gts3llte.dtb -type f)
@@ -109,7 +111,18 @@ for f in "$G/dhcpd/gsi-dhcpd" "$G/bdaddr/gts3-bdaddr"; do
 done
 MK="$AOSP/system/tools/mkbootimg/mkbootimg.py"
 test -f "$MK"
-# No watchdog DT modification on the first offline build; no VKMS.
+# Fix the observed BusyBox swapon incompatibility in the private upstream checkout.
+python3 - "$G/ramdisk/init" <<'PY'
+import sys
+from pathlib import Path
+p=Path(sys.argv[1]); s=p.read_text()
+old="swapon -p 32767 /dev/zram0"
+assert s.count(old)==1
+p.write_text(s.replace(old,"swapon /dev/zram0"))
+PY
+sh -n "$G/ramdisk/init"
+git -C "$W/upstream" diff -- gsi/ramdisk/init > "$OUT/zram-fix.diff"
+# No watchdog DT modification; no VKMS.
 MKBOOTIMG="$MK" BUSYBOX="$BB" USB=android sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte.img"
 # Separate diagnostic boot: same kernel, DTB and ramdisk, USB NCM instead of Android USB.
 MKBOOTIMG="$MK" BUSYBOX="$BB" USB=net sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte-debug.img"
@@ -131,6 +144,7 @@ k,_,r=struct.unpack_from("<III",h,8)
 assert k>0 and r>0 and os.path.getsize(sys.argv[1])>=4096+k+r
 print("Boot header and payload sizes OK")
 PY
+bash "$ROOT/scripts/ci/build-t825-maintenance.sh" "$W" "$G" "$K/Image.gz" "$DTB" "$MK" "$BB" "$OUT"
 cp "$G/bdaddr/gts3-bdaddr" "$OUT/"
 cp "$BB" "$OUT/busybox-arm64"
 cp "$G/vendor-overlay/bin/gsi-login" "$OUT/"
@@ -144,5 +158,7 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
-echo "Boot and integration inputs prepared. Standalone vendor assembly is not yet implemented; DO NOT FLASH."
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img maintenance-dependencies.txt maintenance-init.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+cd "$ROOT"
+python3 "$ROOT/scripts/ci/cleanup-mainline.py" package-current "$W" "$OUT"
+echo "Normal, diagnostic and read-only maintenance boot candidates prepared. No device writes."

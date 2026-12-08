@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
-K="$BASE/artifacts/kernel-47870450495-1"
+K="$BASE/artifacts/kernel-47892877596-1"
 V="$BASE/artifacts/vendor-47625322913-1"
 KIT="$BASE/artifacts/test-kit-47378496852-1"
 ART="$BASE/artifacts/fcm-audit-$ID"
@@ -15,12 +15,14 @@ for p in "$K" "$V" "$KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 df -h "$BASE"
 test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480
-test "$(cat "$K/source-commit.txt")" = "4b56464b816aeb2fb7f994297bd14f42675fd298"
-for symbol in CPU_FREQ_TIMES UID_SYS_STATS DM_DEFAULT_KEY ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE CFI; do
+test "$(cat "$K/source-commit.txt")" = "fe2bc2d6321d1616136ff0b5d9c5e51639a3bb16"
+for symbol in CPU_FREQ_TIMES UID_SYS_STATS DM_DEFAULT_KEY ARM64_SW_TTBR0_PAN ARMV8_DEPRECATED CP15_BARRIER_EMULATION SETEND_EMULATION SWP_EMULATION BPF_JIT_ALWAYS_ON KFENCE CFI INIT_STACK_ALL_ZERO CC_HAS_AUTO_VAR_INIT_ZERO; do
   grep -qx "CONFIG_${symbol}=y" "$K/kernel.config"
 done
 printf "kernel=%s\nvendor=%s\ngsi-source-kit=%s\n" "$K" "$V" "$KIT" | tee "$ART/input-artifacts.txt"
 cp "$K/kernel.release" "$K/source-commit.txt" "$K/fcm-config-resolution.txt" "$K/fcm-config-remaining.txt" "$K/dm-api-port.txt" "$ART/"
+cp "$K/stack-init-kconfig.txt" "$K/stack-init-compiler-evidence.txt" "$ART/"
+grep -Fq -- '-ftrivial-auto-var-init=zero' "$ART/stack-init-compiler-evidence.txt"
 cat "$ART/fcm-config-remaining.txt"
 cp "$K/adaptation-profile-result.txt" "$K/android-abi-consumers.txt" "$ART/"
 # The pinned ACK patches are already integrated and compiled in this input.
@@ -139,9 +141,9 @@ echo "Upstream verdict: $rc; experimental downstream verdict: $down_rc"
 if [[ "$down_rc" != 65 && "$down_rc" != 0 ]]; then exit "$down_rc"; fi
 mkdir -p "$ART/mainline-policy"
 # Verify retained successful source and its exact configuration.
-mapfile -t sources < <(find "$BASE/kernel" -maxdepth 2 -type d -path "$BASE/kernel/build-47870450495-1.*/linux-7.3.1")
+mapfile -t sources < <(find "$BASE/kernel" -maxdepth 2 -type d -path "$BASE/kernel/build-47892877596-1.*/linux-7.3.1")
 test "${#sources[@]}" = 1
-grep -Fxq "Build exit: 0; workspace: $(dirname "${sources[0]}")" "$BASE/logs/kernel-47870450495-1.log"
+grep -Fxq "Build exit: 0; workspace: $(dirname "${sources[0]}")" "$BASE/logs/kernel-47892877596-1.log"
 cmp "${sources[0]}/.config" "$K/kernel.config"
 cp "$K/fcm-conditional-resolution.txt" "$K/fcm-conditional-kconfig.txt" "$ART/"
 python3 "$ROOT/scripts/ci/adapt-mainline-fcm.py" "$ART/downstream/$(basename "$MATRIX")" "$ART/mainline-policy/$(basename "$MATRIX")" "$K/kernel.config" "$ART/mainline-policy-report.txt" "${sources[0]}" "$ART/pan-cfi-source-evidence.txt"
@@ -159,7 +161,7 @@ timeout --kill-after=15s 10m "$CHECK" --check-compat \
 local_rc=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$local_rc" > "$ART/mainline-policy-exit.txt"
-(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt input-artifacts.txt kernel.release source-commit.txt fcm-config-resolution.txt fcm-config-remaining.txt dm-api-port.txt ack-probe-status.txt fcm-conditional-resolution.txt fcm-conditional-kconfig.txt pan-cfi-source-evidence.txt > SHA256SUMS)
+(cd "$ART"; sha256sum original/*.xml downstream/*.xml mainline-policy/*.xml *report.txt *vintf.log *exit.txt input-artifacts.txt kernel.release source-commit.txt fcm-config-resolution.txt fcm-config-remaining.txt dm-api-port.txt ack-probe-status.txt fcm-conditional-resolution.txt fcm-conditional-kconfig.txt pan-cfi-source-evidence.txt stack-init-kconfig.txt stack-init-compiler-evidence.txt > SHA256SUMS)
 echo "Upstream: $rc; inherited: $down_rc; local experimental: $local_rc"
 echo "No system image changed. No installation approval or Android certification."
 exit "$local_rc"

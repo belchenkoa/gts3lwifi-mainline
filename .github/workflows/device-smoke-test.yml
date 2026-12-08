@@ -1,0 +1,28 @@
+name: T825 device smoke test (read-only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: t825-physical
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825' && github.actor == 'belchenkoa'
+    runs-on: [self-hosted, Windows, X64, t825-device]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify ADB boot_completed and services
+        shell: pwsh
+        run: ./scripts/device/Device.ps1 -Mode smoke -BootWaitSeconds 240 -OutputDir device-output
+      - name: Upload sanitized summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: t825-smoke-summary
+          path: device-output/public-summary.json
+          retention-days: 7
+          if-no-files-found: warn

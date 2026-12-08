@@ -2,7 +2,7 @@ name: T825 device preflight (read-only)
 on:
   push:
     branches: [android-mainline-t825]
-    paths: ['.github/workflows/device-*.yml', 'scripts/device/**', 'docs/device-runner/**']
+    paths: ['docs/device-runner/requests/preflight.request']
   workflow_dispatch:
 permissions:
   contents: read

@@ -9,6 +9,7 @@ on:
       - 'scripts/ci/build-t825-touch.sh'
       - 'scripts/ci/build-t825-wifi.sh'
       - 'scripts/ci/build-t825-audio.sh'
+      - 'scripts/ci/build-t825-sensors.sh'
   workflow_dispatch:
 permissions:
   contents: read

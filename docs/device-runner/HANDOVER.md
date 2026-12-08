@@ -27,7 +27,8 @@ GitHub warns that permanent self-hosted runners should generally not be used in 
 - scripts/device/Device.ps1 -Mode host: inspect host tools/service identity and enumerated USB; no writes.
 - Mode preflight: serial and model checked in ADB mode, serial and lk2nd compatible checked in fastboot; partition capacity checked in fastboot. No writes/reboot.
 - Mode diagnostics: best-effort logcat all buffers, dmesg, getprop, dumpsys, lshal/service list, VINTF, SELinux, tombstones listing, pstore, boot.prev.log, gsi-init, GPU, Wi-Fi, Bluetooth, audio, thermal, memory/storage. Command timeouts, partial results persist. Full logs stored locally, not uploaded.
-- Mode smoke: await sys.boot_completed=1 (240 s default), record kernel/SDK and available service properties. Never reboot or write. A timeout only SUGGESTS boot failure/bootloop; it does not prove a loop.
+- Mode smoke: await sys.boot_completed=1 (240 s default), record kernel/SDK and available service properties, monitor available /proc/sys/kernel/random/boot_id across polls; two observed boot-ID changes are recorded as a bootloop. A timeout without confirmed boot-ID changes only SUGGESTS a bootloop; it does not prove one. Never reboot or write.
+- Mode reboot: manual CLI only, requires -Approval REBOOT-SM-T825-9fa7fa31 and verified serial/model or lk2nd compatible; no automatic workflow uses it. Device reboot is operationally disruptive but is not a partition write.
 - Mode flash: intentionally ALWAYS fails closed. No fastboot flash/erase command is implemented.
 
 The upstream gsi/ramdisk/init (commit 29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba) logs gsi-init to /dev/kmsg and writes /android/boot.log and boot.prev.log on gsistore. USB=android suppresses the normal USB NCM telnet interface; upstream fail() can re-enable a debug gadget on failure. Do not assume port 23 is available.

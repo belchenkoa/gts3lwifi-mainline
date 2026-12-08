@@ -165,8 +165,9 @@ try {
  }
 }catch{
  $Report.unavailable+='Operation failed or incomplete'
+ $Report.checks.privateError=$_.Exception.Message
  $Report.status='failed'
- Write-Warning $_.Exception.Message
+ Write-Warning 'Device operation failed; error details retained in local private report'
 }finally{
  # Public report contains no serial, props, USB identifiers, or raw logs.
  $bootSizeValue=$null; $userdataSizeValue=$null

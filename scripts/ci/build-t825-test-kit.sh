@@ -3,7 +3,7 @@ set -Eeuo pipefail
 export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
-S="$BASE/artifacts/standalone-47367949899-1"
+S="$BASE/artifacts/standalone-48001045700-1"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 OUT="$BASE/artifacts/test-kit-$ID"
 CACHE="$BASE/inputs/downloads"
@@ -11,6 +11,14 @@ mkdir -p "$OUT" "$CACHE" "$BASE/logs"
 exec > >(tee "$BASE/logs/test-kit-$ID.log") 2>&1
 trap 'rc=$?; echo "Test kit exit: $rc"; exit "$rc"' EXIT
 (cd "$S"; sha256sum -c SHA256SUMS)
+test "$(cat "$S/source-commit.txt")" = "110dc982c69203640a90ae827c6257a7eeebd311"
+test "$(cat "$S/kernel-source-commit.txt")" = "fe2bc2d6321d1616136ff0b5d9c5e51639a3bb16"
+test "$(cat "$S/fcm-experimental-exit.txt")" = 0
+sha256sum -c "$S/input-manifest-SHA256SUMS"
+sha256sum -c "$S/package-manifest-SHA256SUMS"
+cp "$S/kernel-source-commit.txt" "$S/fcm-input-artifacts.txt" "$S/fcm-experimental-exit.txt" "$S/input-manifest-SHA256SUMS" "$S/package-manifest-SHA256SUMS" "$OUT/"
+cp "$S/source-commit.txt" "$OUT/standalone-source-commit.txt"
+sha256sum "$S/SHA256SUMS" > "$OUT/standalone-manifest-SHA256SUMS"
 for t in curl xz python3 debugfs e2fsck tar; do command -v "$t"; done
 fetch() {
   local name=$1 url=$2 hash=$3 size=$4
@@ -81,6 +89,7 @@ git -C "$W/upstream" checkout --detach FETCH_HEAD
 cp "$W/upstream/gsi/release/install-gsi.sh" "$OUT/install-gsi.upstream.sh.txt"
 cp "$W/upstream/gsi/release/README.txt" "$OUT/README.upstream.txt"
 cp "$ROOT/docs/audit/021-t825-first-boot-plan.md" "$OUT/FIRST-BOOT-PLAN.md"
+printf '%s\n' 'EXPERIMENTAL OFFLINE KIT — DO NOT FLASH' 'Raw vendor passed local experimental FCM; this standalone image still needs final validation.' 'Original GSI FCM remains incompatible; no system image policy change has been applied.' 'SELinux permissive, unencrypted userdata, physical hardware and recovery readiness unverified.' > "$OUT/STATUS.txt"
 git -C "$ROOT" rev-parse HEAD > "$OUT/source-commit.txt"
 (cd "$OUT"; find . -type f ! -name build.log ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Offline test kit prepared: $OUT"

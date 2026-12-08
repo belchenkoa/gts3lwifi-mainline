@@ -1,5 +1,8 @@
 name: T825 device smoke test (read-only)
 on:
+  push:
+    branches: [android-mainline-t825]
+    paths: ['docs/device-runner/requests/smoke.request']
   workflow_dispatch:
 permissions:
   contents: read

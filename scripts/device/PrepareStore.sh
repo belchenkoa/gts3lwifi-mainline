@@ -44,5 +44,7 @@ cp "$KIT/SHA256SUMS" "$STAGE/release/upstream-kit-SHA256SUMS"
 printf 'source_kit=%s\nuserdata_bytes=%s\nboot_bytes=%s\n' "$(basename "$KIT")" "$CAP" "$BOOTSIZE" > "$STAGE/release/provenance.txt"
 (cd "$STAGE/release" && sha256sum boot-gts3llte.img store.simg upstream-kit-SHA256SUMS provenance.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
 mv "$STAGE/release" "$OUT"
+# Remove only this unique mktemp workspace, never a successful kit.
+rm -rf -- "$STAGE"
 sha256sum "$OUT/SHA256SUMS"
 echo 'OFFLINE GSISTORE ONLY — FLASH NOT AUTHORIZED'

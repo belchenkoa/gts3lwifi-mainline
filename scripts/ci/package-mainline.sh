@@ -144,7 +144,6 @@ k,_,r=struct.unpack_from("<III",h,8)
 assert k>0 and r>0 and os.path.getsize(sys.argv[1])>=4096+k+r
 print("Boot header and payload sizes OK")
 PY
-bash "$ROOT/scripts/ci/build-t825-maintenance.sh" "$W" "$G" "$K/Image.gz" "$DTB" "$MK" "$BB" "$OUT"
 cp "$G/bdaddr/gts3-bdaddr" "$OUT/"
 cp "$BB" "$OUT/busybox-arm64"
 cp "$G/vendor-overlay/bin/gsi-login" "$OUT/"
@@ -154,11 +153,12 @@ cp -a "$K/modules/lib/modules/$REL" "$W/modules/"
 find "$W/modules" -type l \( -name build -o -name source \) -delete
 while IFS= read -r -d '' f; do zstd -d --rm "$f"; done < <(find "$W/modules" -name '*.ko.zst' -print0)
 while IFS= read -r -d '' f; do xz -d "$f"; done < <(find "$W/modules" -name '*.ko.xz' -print0)
+bash "$ROOT/scripts/ci/build-t825-maintenance.sh" "$W" "$G" "$K/Image.gz" "$DTB" "$MK" "$BB" "$OUT" "$REL"
 tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img maintenance-dependencies.txt maintenance-init.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 cd "$ROOT"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" package-current "$W" "$OUT"
 echo "Normal, diagnostic and read-only maintenance boot candidates prepared. No device writes."

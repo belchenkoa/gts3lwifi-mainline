@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-W=$1 G=$2 IMAGE=$3 DTB=$4 MK=$5 BB=$6 OUT=$7
+W=$1 G=$2 IMAGE=$3 DTB=$4 MK=$5 BB=$6 OUT=$7 REL=$8
 D="$W/maintenance"
 mkdir -p "$D"/{lists/partial,cache/archives/partial,root,rd/bin,rd/lib}
 cd "$D"
@@ -35,6 +35,42 @@ while todo:
         todo.append(dst)
 print('ARM64 e2fsck dependency closure:',sorted(seen))
 PY
+# The previous hardware log proves MSM DRM and the AMOLED panel are modular.
+# Use the exact uncompressed module tree from this package.
+command -v depmod
+mkdir -p "$W/module-root/lib/modules"
+ln -s "$W/modules/$REL" "$W/module-root/lib/modules/$REL"
+depmod -b "$W/module-root" "$REL"
+python3 - "$W/modules/$REL" "$D/rd/lib/modules/$REL" "$OUT/maintenance-modules.txt" <<'PY'
+from pathlib import Path
+import sys,shutil
+src,dst,report=map(Path,sys.argv[1:])
+deps={}
+for line in (src/'modules.dep').read_text().splitlines():
+    p,ds=line.split(':',1)
+    deps[p]=ds.split()
+def name(p):return Path(p).name.removesuffix('.ko').replace('-','_')
+byname={name(p):p for p in deps}
+wanted=['msm','panel_samsung_ams968hh01','i2c_gpio']
+selected=set()
+def visit(p):
+    if p in selected:return
+    assert p in deps,p
+    selected.add(p)
+    for d in deps[p]:visit(d)
+for n in wanted:
+    assert n in byname,n
+    visit(byname[n])
+for p in sorted(selected):
+    target=dst/p
+    target.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(src/p,target)
+for n in ('modules.builtin','modules.builtin.modinfo','modules.order'):
+    if (src/n).is_file():shutil.copyfile(src/n,dst/n)
+report.write_text('\n'.join(sorted(selected))+'\n')
+print('Maintenance display module closure:',len(selected))
+PY
+depmod -b "$D/rd" "$REL"
 cat > rd/init <<'INIT'
 #!/bin/busybox sh
 /bin/busybox mkdir -p /proc /sys /dev /bin
@@ -44,14 +80,24 @@ cat > rd/init <<'INIT'
 /bin/busybox --install -s /bin
 export PATH=/bin
 exec </dev/null >/dev/console 2>&1
+stop() { echo "$*"; echo "<3>maintenance: $*" >/dev/kmsg; while :; do sleep 60; done; }
+echo '<3>maintenance: init entered' >/dev/kmsg
+for m in i2c_gpio msm panel_samsung_ams968hh01; do
+    modprobe "$m" || echo "<3>maintenance: modprobe $m failed" >/dev/kmsg
+done
+for i in $(seq 30); do [ -e /sys/class/graphics/fb0 ] && break; sleep 1; done
+if [ -c /dev/tty0 ]; then exec >/dev/tty0 2>&1; fi
 echo 'T825 MAINTENANCE - READ ONLY'
-stop() { echo "$*"; while :; do sleep 60; done; }
+echo "Framebuffer: $(ls /sys/class/graphics)"
+echo '<3>maintenance: starting model and partition guards' >/dev/kmsg
 tr '\000' '\n' </proc/device-tree/compatible | grep -qx samsung,gts3llte || stop 'Wrong device'
 P=/dev/mmcblk0p47
 for i in $(seq 30); do [ -b "$P" ] && break; sleep 1; done
 [ -b "$P" ] || stop 'No userdata device'
 grep -qx PARTNAME=userdata /sys/class/block/mmcblk0p47/uevent || stop 'Wrong partition'
 [ "$(cat /sys/class/block/mmcblk0p47/size)" = 51224543 ] || stop 'Unexpected partition size'
+blockdev --setro "$P" || stop 'Cannot set block device read-only'
+[ "$(blockdev --getro "$P")" = 1 ] || stop 'Read-only guard failed'
 grep -q mmcblk0p47 /proc/mounts && stop 'Partition mounted'
 echo 'Checking unmounted userdata; no repair will be performed.'
 /lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"
@@ -65,7 +111,7 @@ cp rd/init "$OUT/maintenance-init.txt"
 (cd rd; find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > ramdisk.gz
 dtc -q -I dtb -O dtb -o board.dtb "$DTB"
 cat "$IMAGE" board.dtb > kernel
-python3 "$MK" --kernel kernel --ramdisk ramdisk.gz --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused msm.separate_gpu_kms=1 loglevel=4' --base 0x80000000 --kernel_offset 0x00008000 --ramdisk_offset 0x02200000 --tags_offset 0x02000000 --second_offset 0x00f00000 --pagesize 4096 --output "$OUT/boot-gts3llte-maintenance.img"
+python3 "$MK" --kernel kernel --ramdisk ramdisk.gz --cmdline 'console=tty0 clk_ignore_unused pd_ignore_unused msm.separate_gpu_kms=1 sysctl.kernel.firmware_config.ignore_sysfs_fallback=1 printk.devkmsg=on panic=10 loglevel=7 log_buf_len=8M' --base 0x80000000 --kernel_offset 0x00008000 --ramdisk_offset 0x02200000 --tags_offset 0x02000000 --second_offset 0x00f00000 --pagesize 4096 --output "$OUT/boot-gts3llte-maintenance.img"
 python3 - "$OUT/boot-gts3llte-maintenance.img" <<'PY'
 import os,sys
 p=sys.argv[1]

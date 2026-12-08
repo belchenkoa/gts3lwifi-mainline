@@ -122,18 +122,18 @@ try {
    Capture 'dumpsys.txt' @('shell','dumpsys') 120
    Capture 'hal-services.txt' @('shell','service','list')
    Capture 'hal-lshal.txt' @('shell','lshal')
-   Capture 'vintf.txt' @('shell','sh','-c','ls -l /vendor/etc/vintf /system/etc/vintf 2>&1; getprop | grep -Ei "vintf|vndk|treble"')
-   Capture 'selinux.txt' @('shell','sh','-c','getenforce; dmesg | grep -i "avc:" | tail -n 150')
-   Capture 'tombstones.txt' @('shell','sh','-c','ls -l /data/tombstones /data/anr 2>&1')
-   Capture 'pstore.txt' @('shell','sh','-c','cat /sys/fs/pstore/* 2>/dev/null')
-   Capture 'previous-boot.txt' @('shell','sh','-c','cat /mnt/vendor/store/android/boot.prev.log 2>&1; cat /mnt/vendor/store/android/boot.log 2>&1')
-   Capture 'gsi-init.txt' @('shell','sh','-c','dmesg | grep -i gsi-init')
-   Capture 'gpu.txt' @('shell','sh','-c','ls -l /dev/dri /sys/class/drm; getprop | grep -i egl')
+   Capture 'vintf.txt' @('shell','ls -l /vendor/etc/vintf /system/etc/vintf 2>&1; getprop | grep -Ei "vintf|vndk|treble"')
+   Capture 'selinux.txt' @('shell','getenforce; dmesg | grep -i "avc:" | tail -n 150')
+   Capture 'tombstones.txt' @('shell','ls -l /data/tombstones /data/anr 2>&1')
+   Capture 'pstore.txt' @('shell','cat /sys/fs/pstore/* 2>/dev/null')
+   Capture 'previous-boot.txt' @('shell','cat /mnt/vendor/store/android/boot.prev.log 2>&1; cat /mnt/vendor/store/android/boot.log 2>&1')
+   Capture 'gsi-init.txt' @('shell','dmesg | grep -i gsi-init')
+   Capture 'gpu.txt' @('shell','ls -l /dev/dri /sys/class/drm; getprop | grep -i egl')
    Capture 'wifi.txt' @('shell','dumpsys','wifi')
    Capture 'bluetooth.txt' @('shell','dumpsys','bluetooth_manager')
    Capture 'audio.txt' @('shell','dumpsys','audio')
    Capture 'thermal.txt' @('shell','dumpsys','thermalservice')
-   Capture 'memory-storage.txt' @('shell','sh','-c','cat /proc/meminfo; df -h; cat /proc/uptime')
+   Capture 'memory-storage.txt' @('shell','cat /proc/meminfo; df -h; cat /proc/uptime')
   } elseif($Report.device -eq 'fastboot') {
    foreach($v in @('version','version-bootloader','lk2nd:compatible','partition-size:boot','partition-size:userdata')){
     try {(FB @('getvar',$v) 20 $true).text | Set-Content (Join-Path $RunFolder (($v -replace ':','-')+'.txt'))}

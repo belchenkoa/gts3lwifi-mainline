@@ -17,8 +17,8 @@ names=[mods[n] for n in required]
 names += [mods[n] for n in sorted(mods) if n.startswith('qcom_smgr_')]
 (out/'sensors-module-evidence.txt').write_text('\n'.join(names)+'\n')
 s=p.read_text()
-anchor='\tmp -a erofs libcomposite usb_f_ncm fuse'
-assert s.count(anchor)==1
+anchor='\tMD=/vendor/lib/modules/$(uname -r)\n\tmp -a erofs libcomposite usb_f_ncm fuse'
+assert s.count(anchor)==1, ('standalone module anchor', s.count(anchor))
 early=r'''
 	if grep -aq 'samsung,gts3llte' /proc/device-tree/compatible; then
 		REG=/vendor/firmware/qcom/sensors/sns.reg-samsung,gts3llte
@@ -35,7 +35,7 @@ early=r'''
 '''.replace('@MODULES@',' '.join(names))
 new=s.replace(anchor,anchor+early)
 anchor2='[ "$VKMS" = 1 ] && { mp -a drm_kms_helper drm_shmem_helper; mp vkms || log "no vkms"; }'
-assert new.count(anchor2)==1
+assert new.count(anchor2)==1, ('pre-Android wait anchor', new.count(anchor2))
 late=r'''# SensorsSubHal enumerates IIO once, so wait before Android starts.
 if [ "$STANDALONE" = 1 ] && grep -aq 'samsung,gts3llte' /proc/device-tree/compatible; then
 	i=0

@@ -124,6 +124,17 @@ sh -n "$G/ramdisk/init"
 git -C "$W/upstream" diff -- gsi/ramdisk/init > "$OUT/zram-fix.diff"
 # No watchdog DT modification; no VKMS.
 MKBOOTIMG="$MK" BUSYBOX="$BB" USB=android sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte.img"
+# T825-only experimental touch correction; preserve the normal ZRAM-only boot.
+bash "$ROOT/scripts/ci/build-t825-touch.sh" "$W" "$DTB" "$OUT"
+MKBOOTIMG="$MK" BUSYBOX="$BB" USB=android sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$W/t825-touch.dtb" - "$OUT/boot-gts3llte-touch-zram.img"
+python3 - "$OUT/boot-gts3llte-touch-zram.img" <<'PY'
+import os,sys
+p=sys.argv[1]
+with open(p,'rb') as f: h=f.read(4096)
+assert h[:8]==b'ANDROID!'
+assert b'gsi.usb=android' in h
+assert os.path.getsize(p)<=75497472
+PY
 # Separate diagnostic boot: same kernel, DTB and ramdisk, USB NCM instead of Android USB.
 MKBOOTIMG="$MK" BUSYBOX="$BB" USB=net sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$DTB" - "$OUT/boot-gts3llte-debug.img"
 python3 - "$OUT/boot-gts3llte-debug.img" <<'PY'
@@ -158,7 +169,7 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img boot-gts3llte-integrity.img integrity-init.txt repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-touch-zram.img touch-dtb.diff touch-source-evidence.txt boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img boot-gts3llte-integrity.img integrity-init.txt repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 cd "$ROOT"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" package-current "$W" "$OUT"
 echo "Normal, diagnostic, read-only maintenance and separately named repair boot candidates prepared. No device writes by CI."

@@ -13,7 +13,7 @@ for f in m.rglob('*.ko*'):
     if name==f.name: continue
     mods[name.replace('-','_')]=name
 # Explicitly request late APR service drivers and their DAI providers.
-required=['snd_soc_q6core','snd_soc_q6afe','snd_soc_q6afe_dai','snd_soc_q6adm','snd_soc_q6routing','snd_soc_q6asm','snd_soc_q6asm_dai']
+required=['q6core','q6afe','q6afe_dai','q6adm','q6routing','q6asm','q6asm_dai']
 missing=[n for n in required if n not in mods]
 assert not missing, ('Missing expected audio modules; inspect actual build',missing,sorted(n for n in mods if 'q6' in n))
 names=[mods[n] for n in required]

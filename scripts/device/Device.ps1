@@ -1,7 +1,7 @@
 # T825 physical runner: strictly read-only until recovery approval is implemented.
 # Requires Windows PowerShell 7+, adb/fastboot at C:\Temp\platform-tools.
 param(
- [ValidateSet('host','preflight','diagnostics','smoke','flash')][string]$Mode='preflight',
+ [ValidateSet('host','preflight','diagnostics','smoke','reboot','flash')][string]$Mode='preflight',
  [string]$OutputDir='device-output',
  [int]$BootWaitSeconds=240,
  [string]$KitDir='',
@@ -145,13 +145,60 @@ try {
  } elseif($Mode -eq 'smoke'){
   if($Report.device -ne 'device'){throw 'ADB unavailable; no reboot is attempted'}
   $limit=(Get-Date).AddSeconds($BootWaitSeconds)
-  $boot='0'
+  $boot='0';$lastBootId='';$restarts=0;$unavailable=0
   do{
-   $boot=(ADB @('shell','getprop','sys.boot_completed') 15 $true).text.Trim()
+   try{
+    $id=(ADB @('shell','cat','/proc/sys/kernel/random/boot_id') 12 $true).text.Trim()
+    if($id -match '^[a-fA-F0-9-]{36}
+  $Report.checks.kernel=(ADB @('shell','uname','-r')).text.Trim()
+  $Report.checks.sdk=(ADB @('shell','getprop','ro.build.version.sdk')).text.Trim()
+  foreach($p in @('init.svc.audioserver','init.svc.wificond','ro.hardware.egl')){
+   $Report.checks[$p]=(ADB @('shell','getprop',$p) 20 $true).text.Trim()
+  }
+  $Report.status='boot-completed'
+ } elseif($Mode -eq 'reboot'){
+  if($Approval -cne "REBOOT-SM-T825-$Serial"){throw 'Reboot requires explicit serial-bound approval'}
+  if($Report.device -eq 'device'){
+   [void](ADB @('reboot') 25)
+  }elseif($Report.device -eq 'fastboot'){
+   [void](FB @('reboot') 25)
+  }else{throw 'Reboot requires verified ADB or lk2nd fastboot'}
+  $Report.status='reboot-command-sent'
+ } elseif($Mode -eq 'flash'){
+  if($Report.device -ne 'fastboot'){throw 'Flash denied: not lk2nd'}
+  if($ManifestSha256 -notmatch '^[a-f0-9]{64}$' -or $Approval -cne "FLASH-SM-T825-$Serial-$ManifestSha256"){throw 'Flash denied: approval or checksum mismatch'}
+  throw 'FLASH DISABLED: restoration, device-specific backup, stock firmware and manual authorization gates are unverified. No writes performed.'
+ }
+}catch{
+ $Report.unavailable+='Operation failed or incomplete'
+ $Report.checks.privateError=$_.Exception.Message
+ $Report.status='failed'
+ Write-Warning 'Device operation failed; error details retained in local private report'
+}finally{
+ # Public report contains no serial, props, USB identifiers, or raw logs.
+ $bootSizeValue=$null; $userdataSizeValue=$null
+ if($Report.checks.Contains('bootSize')){$bootSizeValue=$Report.checks['bootSize']}
+ if($Report.checks.Contains('userdataSize')){$userdataSizeValue=$Report.checks['userdataSize']}
+ Save ([ordered]@{mode=$Mode;device=$Report.device;status=$Report.status;bootSize=$bootSizeValue;userdataSize=$userdataSizeValue;unavailableCount=$Report.unavailable.Count}) (Join-Path $OutputDir 'public-summary.json')
+ $private=Join-Path $LocalLogs ("report-"+(Get-Date -Format 'yyyyMMdd-HHmmss')+"-"+[guid]::NewGuid().ToString('n')+'.json')
+ Save $Report $private
+}
+if($Report.status -eq 'failed'){exit 2}
+Write-Output "T825 $Mode status: $($Report.status). Private report: $private"
+){
+     if($lastBootId -and $id -ne $lastBootId){$restarts++}
+     $lastBootId=$id
+    }
+   }catch{$unavailable++}
+   $Report.checks.observedKernelRestarts=$restarts
+   if($restarts -ge 2){throw 'Bootloop observed: multiple kernel boot IDs'}
+   try{$boot=(ADB @('shell','getprop','sys.boot_completed') 15 $true).text.Trim()}
+   catch{$boot='unavailable';$unavailable++}
    if($boot -eq '1'){break}
    Start-Sleep -Seconds 5
   }while((Get-Date) -lt $limit)
-  if($boot -ne '1'){throw 'Boot timeout; bootloop suspected but not proven'}
+  $Report.checks.usbAdbProbeFailures=$unavailable
+  if($boot -ne '1'){throw 'Boot timeout; bootloop possible but not independently proven'}
   $Report.checks.kernel=(ADB @('shell','uname','-r')).text.Trim()
   $Report.checks.sdk=(ADB @('shell','getprop','ro.build.version.sdk')).text.Trim()
   foreach($p in @('init.svc.audioserver','init.svc.wificond','ro.hardware.egl')){

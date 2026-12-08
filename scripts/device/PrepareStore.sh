@@ -5,13 +5,16 @@ export LC_ALL=C
 KIT="$1"
 OUT="$2"
 CAP="$3"
-if [[ ! "$CAP" =~ ^[0-9]+$ ]] || ((CAP < 17179869184 || CAP > 34359738368)); then echo 'Unsafe userdata capacity' >&2; exit 2; fi
+if [[ ! "$CAP" =~ ^[0-9]+$ ]] || ((CAP != 26226966016)); then echo 'Unexpected T825 userdata capacity' >&2; exit 2; fi
 if [[ -e "$OUT" ]]; then echo 'Output already exists; preserve successful kits' >&2; exit 2; fi
 for t in sha256sum mke2fs img2simg xz truncate stat du cp mktemp awk od; do command -v "$t"; done
 for p in SHA256SUMS boot-gts3llte.img vendor.img system-td-arm64-vanilla.img.xz; do
   [[ -f "$KIT/$p" ]] || { echo "Missing $p" >&2; exit 2; }
 done
 (cd "$KIT" && sha256sum -c SHA256SUMS)
+[[ -f "$KIT/gsi-source-commit.txt" && -f "$KIT/standalone-source-commit.txt" ]] || { echo 'Missing provenance files' >&2; exit 2; }
+[[ "$(cat "$KIT/gsi-source-commit.txt")" == '29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba' ]] || { echo 'Unexpected upstream commit' >&2; exit 2; }
+[[ "$(cat "$KIT/standalone-source-commit.txt")" == '110dc982c69203640a90ae827c6257a7eeebd311' ]] || { echo 'Unexpected vendor standalone source' >&2; exit 2; }
 BOOTSIZE=$(stat -c %s "$KIT/boot-gts3llte.img")
 ((BOOTSIZE <= 75497472)) || { echo 'boot too large' >&2; exit 2; }
 mkdir -p "$(dirname "$OUT")"

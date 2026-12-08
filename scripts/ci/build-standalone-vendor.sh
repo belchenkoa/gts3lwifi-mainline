@@ -3,9 +3,9 @@ set -Eeuo pipefail
 export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
-K="$BASE/artifacts/kernel-47086905950-2"
-V="$BASE/artifacts/vendor-47345942035-1"
-P="$BASE/artifacts/package-47363111983-1"
+K="$BASE/artifacts/kernel-47892877596-1"
+V="$BASE/artifacts/vendor-47625322913-1"
+P="$BASE/artifacts/package-47992348164-1"
 AOSP="$BASE/aosp15"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 OUT="$BASE/artifacts/standalone-$ID"
@@ -14,6 +14,14 @@ exec > >(tee "$BASE/logs/standalone-$ID.log" "$OUT/build.log") 2>&1
 trap 'rc=$?; echo "Standalone exit: $rc"; exit "$rc"' EXIT
 for t in python3 debugfs e2fsck resize2fs dumpe2fs depmod apt-get dpkg-deb xz zstd tar; do command -v "$t"; done
 for item in "$K" "$V" "$P"; do (cd "$item"; sha256sum -c SHA256SUMS > "$OUT/$(basename "$item")-check.log"); done
+sha256sum -c "$P/input-manifest-SHA256SUMS"
+cmp "$P/kernel-source-commit.txt" "$K/source-commit.txt"
+test "$(cat "$P/fcm-experimental-exit.txt")" = 0
+grep -Fxq "kernel=$K" "$P/fcm-input-artifacts.txt"
+grep -Fxq "vendor=$V" "$P/fcm-input-artifacts.txt"
+test "$(cat "$P/vendor-input.txt")" = "$V/vendor.img"
+cp "$P/kernel-source-commit.txt" "$P/fcm-input-artifacts.txt" "$P/fcm-experimental-exit.txt" "$P/input-manifest-SHA256SUMS" "$OUT/"
+sha256sum "$P/SHA256SUMS" > "$OUT/package-manifest-SHA256SUMS"
 REL=$(cat "$K/kernel.release")
 test "$REL" = "$(cat "$P/kernel.release")"
 W=$(mktemp -d "$BASE/standalone-$ID.XXXXXX")
@@ -160,5 +168,5 @@ cp "$P/gsi-source-commit.txt" "$OUT/"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 git -C "$ROOT" rev-parse HEAD > "$OUT/source-commit.txt"
 printf '%s\n' "EXPERIMENTAL: no hardware test, no installer, no GSI. SELinux permissive and unencrypted data remain upstream limitations. Do not flash." > "$OUT/STATUS.txt"
-(cd "$OUT"; sha256sum vendor.img boot-gts3llte.img kernel.release gsi-source-commit.txt source-commit.txt firmware-package-versions.txt firmware-package-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum vendor.img boot-gts3llte.img kernel.release gsi-source-commit.txt source-commit.txt firmware-package-versions.txt firmware-package-SHA256SUMS kernel-source-commit.txt fcm-input-artifacts.txt fcm-experimental-exit.txt input-manifest-SHA256SUMS package-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Standalone vendor candidate: $OUT"

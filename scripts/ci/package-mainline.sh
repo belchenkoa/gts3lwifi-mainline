@@ -37,8 +37,25 @@ test -f "$DTB"
 W=$(mktemp -d "$BASE/package-$ID.XXXXXX")
 echo "Workspace: $W"
 UPSTREAM=29f6dc9da9f0ab84e84b6f5d40926c2d9a4829ba
+# Persistent commit-addressed object cache; private checkout for local patches.
+CACHE="$BASE/inputs/gsi-upstream.git"
+mkdir -p "$BASE/inputs"
+if [[ ! -d "$CACHE" ]]; then git init --bare -q "$CACHE"; fi
+if ! git --git-dir="$CACHE" cat-file -e "$UPSTREAM^{commit}" 2>/dev/null; then
+  for attempt in 1 2 3; do
+    if timeout 600 git --git-dir="$CACHE" -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=90 fetch --depth=1 https://github.com/wh1ter0z3/gts3lwifi-mainline.git "$UPSTREAM"; then
+      break
+    fi
+    echo "Upstream fetch attempt $attempt failed" >&2
+    if [[ "$attempt" = 3 ]]; then exit 128; fi
+    sleep $((attempt * 10))
+  done
+fi
+git --git-dir="$CACHE" cat-file -e "$UPSTREAM^{commit}"
+git --git-dir="$CACHE" update-ref "refs/heads/pinned-$UPSTREAM" "$UPSTREAM"
+git --git-dir="$CACHE" fsck --connectivity-only --no-dangling
 git init -q "$W/upstream"
-git -C "$W/upstream" fetch --depth=1 https://github.com/wh1ter0z3/gts3lwifi-mainline.git "$UPSTREAM"
+git -C "$W/upstream" fetch --depth=1 "$CACHE" "refs/heads/pinned-$UPSTREAM"
 git -C "$W/upstream" checkout --detach FETCH_HEAD
 test "$(git -C "$W/upstream" rev-parse HEAD)" = "$UPSTREAM"
 G="$W/upstream/gsi"

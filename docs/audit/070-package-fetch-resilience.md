@@ -1,0 +1,3 @@
+# Audit 070 — packaging transport resilience
+
+Run 48076893436 failed before DTB changes: HTTP/2 CANCEL, unexpected disconnect, early EOF, exit 128 during pinned upstream fetch. No evidence yet about touch candidate correctness. Add local bare commit-addressed cache under inputs, verify pinned object connectivity and exact checkout commit, use HTTP/1.1 and three bounded attempts (600 s each) for cold fetch. Private checkout stays separate for modifications; existing successful-workspace cleanup and prior artifacts retained. Failed workspace retained for diagnostics. No automatic device writes. No change to touch algorithm in this iteration.

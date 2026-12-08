@@ -1,0 +1,41 @@
+name: T825 device infrastructure static checks
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/device-*.yml'
+      - 'scripts/device/**'
+      - 'docs/device-runner/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate Bash parser
+        shell: bash
+        run: bash -n scripts/device/PrepareStore.sh
+      - name: Validate PowerShell parser (no hardware execution)
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem scripts/device -Filter '*.ps1'
+          foreach ($file in $files) {
+            $tokens = $null
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errs)
+            if ($errs.Count -gt 0) { $errs | Format-List; throw "PowerShell parse errors: $($file.Name)" }
+          }
+      - name: Assert flash is hard-disabled
+        shell: bash
+        run: |
+          if grep -RniE '(fastboot(.exe)?[[:space:]]+flash|fastboot(.exe)?[[:space:]]+erase|heimdall[[:space:]]+flash)' scripts/device; then
+            echo "Unsafe device writer in device scripts" >&2
+            exit 1
+          fi
+          grep -q 'FLASH DISABLED' scripts/device/Device.ps1

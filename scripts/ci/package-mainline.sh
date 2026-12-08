@@ -5,8 +5,8 @@ BASE="$HOME/android/mainline"
 # CI runs on the dedicated packaging runner; local invocation is opt-in.
 export AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-${GITHUB_ACTIONS:+1}}"
 
-K="$BASE/artifacts/kernel-47086905950-2"
-V="$BASE/artifacts/vendor-47345942035-1"
+K="$BASE/artifacts/kernel-47892877596-1"
+V="$BASE/artifacts/vendor-47625322913-1"
 AOSP="$BASE/aosp15"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 OUT="$BASE/artifacts/package-$ID"
@@ -15,6 +15,19 @@ exec > >(tee "$BASE/logs/package-$ID.log") 2>&1
 trap 'rc=$?; echo "Packaging exit: $rc"; exit "$rc"' EXIT
 (cd "$K"; sha256sum -c SHA256SUMS > "$OUT/kernel-check.log")
 (cd "$V"; sha256sum -c SHA256SUMS > "$OUT/vendor-check.log")
+AUDIT="$BASE/artifacts/fcm-audit-47991410850-1"
+(cd "$AUDIT"; sha256sum -c SHA256SUMS > "$OUT/fcm-check.log")
+test "$(cat "$AUDIT/mainline-policy-exit.txt")" = 0
+grep -qx COMPATIBLE "$AUDIT/mainline-policy-vintf.log"
+test "$(cat "$K/source-commit.txt")" = "fe2bc2d6321d1616136ff0b5d9c5e51639a3bb16"
+cmp "$AUDIT/source-commit.txt" "$K/source-commit.txt"
+cmp "$AUDIT/kernel.release" "$K/kernel.release"
+grep -Fxq "kernel=$K" "$AUDIT/input-artifacts.txt"
+grep -Fxq "vendor=$V" "$AUDIT/input-artifacts.txt"
+cp "$AUDIT/input-artifacts.txt" "$OUT/fcm-input-artifacts.txt"
+cp "$AUDIT/mainline-policy-exit.txt" "$OUT/fcm-experimental-exit.txt"
+cp "$K/source-commit.txt" "$OUT/kernel-source-commit.txt"
+sha256sum "$K/SHA256SUMS" "$V/SHA256SUMS" "$AUDIT/SHA256SUMS" > "$OUT/input-manifest-SHA256SUMS"
 REL=$(cat "$K/kernel.release")
 test -d "$K/modules/lib/modules/$REL"
 DTB=$(find "$K/dtbs" -name msm8996-samsung-gts3llte.dtb -type f)
@@ -120,5 +133,5 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt > SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Boot and integration inputs prepared. Standalone vendor assembly is not yet implemented; DO NOT FLASH."

@@ -1,0 +1,5 @@
+# Audit 058 — experimental FCM success and package preparation
+
+FCM audit 47991410850 (#8), job 147224287568, completed successfully. Actual checkvintf exit codes: original 65, inherited 65, local experimental 0 (COMPATIBLE). HAL declaration check passed. PAN/CFI evidence checks and zero stack initialization prerequisites passed. This is a local policy verdict, not Android certification or device validation. System image was not modified.
+
+Prepare the T825 boot image and integration inputs from kernel-47892877596-1 and vendor-47625322913-1. Require successful experimental audit, verified checksums, exact kernel source commit, release and matching input artifact paths. Record provenance and verify output hashes. Preserve earlier artifacts and T820 sources. No AOSP rebuild or flash. Standalone vendor integration and installation kit still require subsequent separate steps; the current boot image is not approved for flashing. GSI matrix policy remains offline only; actual system image compatibility at boot is unverified.

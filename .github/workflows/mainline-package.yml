@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mainline-package.yml'
       - 'scripts/ci/package-mainline.sh'
+      - 'scripts/ci/build-t825-maintenance.sh'
   workflow_dispatch:
 permissions:
   contents: read

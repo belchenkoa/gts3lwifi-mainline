@@ -51,7 +51,7 @@ P=/dev/mmcblk0p47
 for i in $(seq 30); do [ -b "$P" ] && break; sleep 1; done
 [ -b "$P" ] || stop 'No userdata device'
 grep -qx PARTNAME=userdata /sys/class/block/mmcblk0p47/uevent || stop 'Wrong partition'
-[ "$(cat /sys/class/block/mmcblk0p47/size)" = 51224542 ] || stop 'Unexpected partition size'
+[ "$(cat /sys/class/block/mmcblk0p47/size)" = 51224543 ] || stop 'Unexpected partition size'
 grep -q mmcblk0p47 /proc/mounts && stop 'Partition mounted'
 echo 'Checking unmounted userdata; no repair will be performed.'
 /lib/ld-linux-aarch64.so.1 --library-path /lib /bin/e2fsck -f -n "$P"

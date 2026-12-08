@@ -125,6 +125,21 @@ try {
    Capture 'vintf.txt' @('shell','ls -l /vendor/etc/vintf /system/etc/vintf 2>&1; getprop | grep -Ei "vintf|vndk|treble"')
    Capture 'selinux.txt' @('shell','getenforce; dmesg | grep -i "avc:" | tail -n 150')
    Capture 'tombstones.txt' @('shell','ls -l /data/tombstones /data/anr 2>&1')
+   # Pull actual crash/pstore artifacts only when permissions permit; preserve all other logs on failure.
+   foreach($entry in @(
+    @{src='/data/tombstones';dst='tombstones-files'},
+    @{src='/sys/fs/pstore';dst='pstore-files'},
+    @{src='/mnt/vendor/store/android/boot.prev.log';dst='boot-prev-file.log'}
+   )){
+    try{
+     $target=Join-Path $RunFolder $entry.dst
+     $result=ADB @('pull',$entry.src,$target) 60 $true
+     if($result.code -eq 0){$Report.checks["pull:$($entry.dst)"]='saved'}
+     else{$Report.unavailable+="pull $($entry.dst) (permission or missing)"}
+    }catch{$Report.unavailable+="pull $($entry.dst) unavailable"}
+   }
+   Capture 'vintf-selinux-logcat.txt' @('shell','logcat -d -b all | grep -Ei "vintf|avc: denied|selinux|hwservicemanager|servicemanager" | tail -n 400') 65
+   Capture 'thermal-sysfs.txt' @('shell','for f in /sys/class/thermal/thermal_zone*/temp; do echo "$f"; cat "$f" 2>/dev/null; done')
    Capture 'pstore.txt' @('shell','cat /sys/fs/pstore/* 2>/dev/null')
    Capture 'previous-boot.txt' @('shell','cat /mnt/vendor/store/android/boot.prev.log 2>&1; cat /mnt/vendor/store/android/boot.log 2>&1')
    Capture 'gsi-init.txt' @('shell','dmesg | grep -i gsi-init')

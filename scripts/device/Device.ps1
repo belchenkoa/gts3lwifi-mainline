@@ -33,7 +33,7 @@ function Run([string]$Tool,[string[]]$Arguments,[int]$Seconds=30,[bool]$AllowFai
   if(-not $p.WaitForExit($Seconds*1000)){
    $p.Kill($true);$p.WaitForExit();throw "$Tool timeout ($Seconds s)"
   }
-  $txt=([string]$stdout.GetAwaiter().GetResult()+"\n"+[string]$stderr.GetAwaiter().GetResult()).Trim()
+  $txt=([string]$stdout.GetAwaiter().GetResult()+"`n"+[string]$stderr.GetAwaiter().GetResult()).Trim()
   if($p.ExitCode -ne 0 -and -not $AllowFailure){throw "$Tool failed: exit $($p.ExitCode), $txt"}
   return [pscustomobject]@{code=$p.ExitCode;text=$txt}
  } finally {$p.Dispose()}

@@ -172,6 +172,16 @@ k,_,r=struct.unpack_from("<III",h,8)
 assert k>0 and r>0 and os.path.getsize(sys.argv[1])>=4096+k+r
 print("Boot header and payload sizes OK")
 PY
+# Combined experiment: preserve baseline and touch/ZRAM-only control.
+bash "$ROOT/scripts/ci/build-t825-wifi.sh" "$G" "$V/vendor.img" "$BASE/inputs" "$OUT"
+MKBOOTIMG="$MK" BUSYBOX="$BB" USB=android sh "$G/tools/mkgsiboot.sh" "$K/Image.gz" "$W/t825-touch.dtb" - "$OUT/boot-gts3llte-touch-zram-wifi.img"
+python3 - "$OUT/boot-gts3llte-touch-zram-wifi.img" <<'PY'
+import os,sys
+p=sys.argv[1]
+with open(p,'rb') as f: h=f.read(4096)
+assert h[:8]==b"ANDROID!" and b"gsi.usb=android" in h
+assert os.path.getsize(p)<=75497472
+PY
 cp "$G/bdaddr/gts3-bdaddr" "$OUT/"
 cp "$BB" "$OUT/busybox-arm64"
 cp "$G/vendor-overlay/bin/gsi-login" "$OUT/"
@@ -186,7 +196,7 @@ tar -C "$W/modules" -cf "$OUT/modules.tar" "$REL"
 printf '%s\n' "$UPSTREAM" > "$OUT/gsi-source-commit.txt"
 printf '%s\n' "$REL" > "$OUT/kernel.release"
 printf '%s\n' "$V/vendor.img" > "$OUT/vendor-input.txt"
-(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-touch-zram.img touch-dtb.diff touch-source-evidence.txt boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img boot-gts3llte-integrity.img integrity-init.txt repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum boot-gts3llte.img boot-gts3llte-touch-zram-wifi.img wifi-init.diff wifi-vendor-evidence.txt wifi-input-status.txt boot-gts3llte-touch-zram.img touch-dtb.diff touch-source-evidence.txt boot-gts3llte-debug.img boot-gts3llte-maintenance.img boot-gts3llte-repair.img boot-gts3llte-integrity.img integrity-init.txt repair-init.txt maintenance-dependencies.txt maintenance-init.txt maintenance-modules.txt zram-fix.diff gts3-bdaddr busybox-arm64 gsi-login modules.tar gsi-source-commit.txt kernel.release vendor-input.txt ndk-source.properties ndk-release.txt fcm-input-artifacts.txt fcm-experimental-exit.txt kernel-source-commit.txt input-manifest-SHA256SUMS > SHA256SUMS; sha256sum -c SHA256SUMS)
 cd "$ROOT"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" package-current "$W" "$OUT"
 echo "Normal, diagnostic, read-only maintenance and separately named repair boot candidates prepared. No device writes by CI."

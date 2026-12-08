@@ -177,6 +177,18 @@ std::vector<IioDevice> iioFindSensors() {
         std::string v;
         if (readStr(sysfs + "/" + d.prefix + "_scale", &v)) sscanf(v.c_str(), "%f", &d.scale);
         readMatrix(&d);
+        // SMGR's Linux desktop accelerometer convention negates the
+        // physical rotation. Android requires +X right, +Y up, +Z out.
+        // Apply only to T825 and only to the documented original matrix.
+        std::string compatible;
+        const float oldAccel[9] = {0, -1, 0, -1, 0, 0, 0, 0, 1};
+        if (d.type == SensorType::ACCELEROMETER &&
+            ReadFileToString("/proc/device-tree/compatible", &compatible) &&
+            compatible.find("samsung,gts3llte") != std::string::npos &&
+            std::equal(std::begin(oldAccel), std::end(oldAccel), d.matrix)) {
+            for (int i = 0; i < 9; ++i) d.matrix[i] = -d.matrix[i];
+            ALOGI("T825: corrected accelerometer matrix for Android");
+        }
         d.boottime = writeStr(sysfs + "/current_timestamp_clock", "boottime\n");
         if (!readScan(&d)) {
             ALOGE("%s: can't set up its scan elements", name.c_str());

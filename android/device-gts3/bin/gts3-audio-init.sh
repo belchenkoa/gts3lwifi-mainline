@@ -17,14 +17,38 @@
 n=0
 until [ -e /dev/snd/controlC0 ] || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
 
-set_ctl() { /vendor/bin/tinymix -D 0 "$1" "$2" > /dev/null 2>&1; }
+# Don't silently report success if the mixer is unavailable.
+log_audio() { /system/bin/log -t gts3-audio-init "$*"; }
+if [ ! -e /dev/snd/controlC0 ]; then
+    log_audio "ALSA controlC0 unavailable"
+    exit 1
+fi
+if ! /vendor/bin/tinymix -D 0 >/dev/null 2>&1; then
+    log_audio "Cannot enumerate ALSA card 0"
+    exit 1
+fi
+failed=0
+set_ctl() {
+    if result=$(/vendor/bin/tinymix -D 0 "$1" "$2" 2>&1); then
+        log_audio "OK: $1 = $2"
+    else
+        log_audio "FAILED: $1 = $2: $result"
+        failed=1
+    fi
+}
 
-set_ctl "PRIMARY_TDM_RX_0 Audio Mixer MultiMedia1" 1
-set_ctl "QUAT_TDM_RX_0 Audio Mixer MultiMedia1" 1
-set_ctl "Top 1 DAC Volume" 225
-set_ctl "Top 2 DAC Volume" 225
-set_ctl "Bottom 1 DAC Volume" 225
-set_ctl "Bottom 2 DAC Volume" 225
+# 195 is -30 dB relative to 255 (0 dB), more conservative than
+# the existing 225 (-15 dB). Set gain before enabling DSP routes.
+set_ctl "Top 1 DAC Volume" 195
+set_ctl "Top 2 DAC Volume" 195
+set_ctl "Bottom 1 DAC Volume" 195
+set_ctl "Bottom 2 DAC Volume" 195
+if [ "$failed" -eq 0 ]; then
+    set_ctl "PRIMARY_TDM_RX_0 Audio Mixer MultiMedia1" 1
+    set_ctl "QUAT_TDM_RX_0 Audio Mixer MultiMedia1" 1
+else
+    log_audio "Speaker routes not enabled: gain setup incomplete"
+fi
 
 set_ctl "MultiMedia3 Mixer SLIMBUS_0_TX" 1
 set_ctl "AIF1_CAP Mixer SLIM TX0" 1
@@ -37,3 +61,6 @@ set_ctl "AMIC MUX0" ADC3
 set_ctl "AMIC MUX1" ADC4
 set_ctl "ADC3 Volume" 16
 set_ctl "ADC4 Volume" 16
+
+log_audio "Mixer setup finished: failed=$failed"
+exit "$failed"

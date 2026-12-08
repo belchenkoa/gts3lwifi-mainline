@@ -1,0 +1,6 @@
+runtime_resource_overlay {
+    name: "Gts3BrightnessOverlay",
+    vendor: true,
+    resource_dirs: ["res"],
+    sdk_version: "current",
+}

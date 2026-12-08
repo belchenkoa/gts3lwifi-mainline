@@ -51,7 +51,8 @@ PRODUCT_PACKAGES += \
     init.gts3.rc \
     init.gts3.usb.rc \
     ueventd.gts3.rc \
-    gts3-audio-init
+    gts3-audio-init \
+    Gts3BrightnessOverlay
 
 # 2048x1536 on 9.7 in. Larger timeouts: four Kryo cores and eMMC take longer
 # than the framework's defaults for a big GSI's first boot (its package scan

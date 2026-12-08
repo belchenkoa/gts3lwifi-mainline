@@ -54,8 +54,14 @@ All use self-hosted/Windows/X64/t825-device, shared concurrency t825-physical, c
 5. Transfer over a local wired LAN via a read-only SMB share. For other network conditions, Tailscale plus SMB is an option if installed and authenticated. In Windows PowerShell run:
    ./scripts/device/VerifyTransfer.ps1 -Source '\\HOST\share\t825-store-VERSION' -ManifestSha256 'EXACT_SHA256_FROM_LINUX'
    The destination is C:\T825-Device\kits\<manifesthash>. A completed verified kit is never overwritten; last-verified.json points at the newest. Failed partial transfers remain in separate pending folders for inspection.
+WSL2-specific staging on the existing oni-chan Windows host: Linux's ~/android/mainline/artifacts normally lives inside the WSL virtual disk, not a directly shared SMB folder. After successful store assembly in WSL, copy only the finished release folder (NOT the 26-GB raw temporary image) to a Windows host path:
+   mkdir -p /mnt/c/T825-Kits
+   cp -a "$HOME/android/mainline/artifacts/t825-store-VERSION" /mnt/c/T825-Kits/
+   (cd /mnt/c/T825-Kits/t825-store-VERSION && sha256sum -c SHA256SUMS)
+On that Windows host, expose C:\T825-Kits over SMB as read-only for a dedicated authenticated account, restrict Windows firewall access to trusted LAN/Tailscale peers (no guest/public share), then from the second notebook use \\ONI-CHAN\T825-Kits\t825-store-VERSION. Do not directly expose Linux WSL internal home via Windows sharing.
+
 6. Relative transfer choice: direct LAN and SMB avoid internet egress and cloud storage caps; Tailscale adds encrypted routing and may use a relay that reduces throughput; GitHub Actions Artifacts have per-plan quotas/retention and require cloud upload and download of multi-GB objects. Use Actions artifacts for SMALL REDACTED test summaries, not canonical ROM storage. Never assume a transfer rate before measurement.
-7. No automated cleanup of verified kits. Never remove previously successful images. Temporary failed staging requires operator review before deletion.
+7. No automated cleanup of verified kits. Never remove previously successful images. Temporary failed staging requires operator review before deletion. For PRIVATE diagnostic logs ONLY, run scripts/device/Cleanup.ps1 -OlderThanDays 30 to preview eligible files, then use -Execute only after reviewing the list. This script never removes C:\T825-Device\kits.
 
 ## Safety and authorization
 
@@ -63,7 +69,7 @@ No auto flashing on commits. Each future write operation must be scoped to exact
 
 ## Actual checks, remaining blockers
 
-Confirmed by GitHub connector: repo is public, android-mainline-t825 exists, audit 48005077666 succeeded, upstream installer and gsi/ramdisk/init inspected, infrastructure files published in development branch. Static GitHub-hosted syntax and hard-flash-denial gate succeeded at https://github.com/belchenkoa/gts3lwifi-mainline/actions/runs/48021837560 (job 147324566662). This is NOT a hardware test. Windows preflight jobs remain queued pending Windows runner registration. Existing offline kit remains marked experimental.
+Confirmed by GitHub connector: repo is public, android-mainline-t825 exists, audit 48005077666 succeeded, upstream installer and gsi/ramdisk/init inspected, infrastructure files published in development branch. Static GitHub-hosted syntax and hard-flash-denial gate succeeded at https://github.com/belchenkoa/gts3lwifi-mainline/actions/runs/48021837560. Additional functional Windows-hosted mock transfer verification (SHA256, repeat transfer, tamper rejection and retention) succeeded at https://github.com/belchenkoa/gts3lwifi-mainline/actions/runs/48022471058 (Windows job 147326723816). This is NOT a hardware test. Windows preflight jobs remain queued pending Windows runner registration. Existing offline kit remains marked experimental.
 
 Unverified: Windows service registration, physical USB in service account, actual PowerShell script execution on Windows, store.simg build and SHA256 verification, LAN/SMB/Tailscale transfer, real diagnostic retrieval, Android first boot or hardware functionality. No successful hardware workflow/run URL exists yet. The user must operate the Windows laptop and register the service using the one-time GitHub token. The GitHub connector cannot directly access the laptop.
 

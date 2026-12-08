@@ -149,7 +149,20 @@ try {
   do{
    try{
     $id=(ADB @('shell','cat','/proc/sys/kernel/random/boot_id') 12 $true).text.Trim()
-    if($id -match '^[a-fA-F0-9-]{36}
+    if($id -match '^[a-fA-F0-9-]{36}$'){
+     if($lastBootId -and $id -ne $lastBootId){$restarts++}
+     $lastBootId=$id
+    }
+   }catch{$unavailable++}
+   $Report.checks.observedKernelRestarts=$restarts
+   if($restarts -ge 2){throw 'Bootloop observed: multiple kernel boot IDs'}
+   try{$boot=(ADB @('shell','getprop','sys.boot_completed') 15 $true).text.Trim()}
+   catch{$boot='unavailable';$unavailable++}
+   if($boot -eq '1'){break}
+   Start-Sleep -Seconds 5
+  }while((Get-Date) -lt $limit)
+  $Report.checks.usbAdbProbeFailures=$unavailable
+  if($boot -ne '1'){throw 'Boot timeout; bootloop possible but not independently proven'}
   $Report.checks.kernel=(ADB @('shell','uname','-r')).text.Trim()
   $Report.checks.sdk=(ADB @('shell','getprop','ro.build.version.sdk')).text.Trim()
   foreach($p in @('init.svc.audioserver','init.svc.wificond','ro.hardware.egl')){

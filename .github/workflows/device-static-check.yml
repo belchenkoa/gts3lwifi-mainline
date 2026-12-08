@@ -29,7 +29,7 @@ jobs:
             $tokens = $null
             $errs = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errs)
-            if ($errs.Count -gt 0) { $errs | Format-List; throw "PowerShell parse errors: $($file.Name)" }
+            if ($errs.Count -gt 0) { foreach ($err in $errs) { Write-Host ("{0}:{1}:{2}: {3} [{4}]" -f $file.Name, $err.Extent.StartLineNumber, $err.Extent.StartColumnNumber, $err.Message, $err.Extent.Text) }; throw "PowerShell parse errors: $($file.Name)" }
           }
       - name: Assert flash is hard-disabled
         shell: bash

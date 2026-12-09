@@ -5,24 +5,34 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/standalone-48001045700-1"
-KIT="$BASE/artifacts/test-kit-48001449954-1"
+V="$BASE/artifacts/standalone-48153719831-1"
+ORIGINAL_KIT="$BASE/artifacts/test-kit-48001449954-1"
+KIT="$BASE/artifacts/fcm-input-$ID"
 ART="$BASE/artifacts/fcm-audit-$ID"
 mkdir -p "$ART" "$BASE/logs"
 exec > >(tee "$BASE/logs/fcm-audit-$ID.log" "$ART/audit.log") 2>&1
 trap 'rc=$?; echo "FCM audit exit: $rc"; exit "$rc"' EXIT
-for p in "$K" "$V" "$KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
-test "$(cat "$KIT/source-commit.txt")" = "7e6f8b92ba0afe61f3d73d2e971d33be46d7de6e"
-cmp "$KIT/kernel-source-commit.txt" "$K/source-commit.txt"
-cmp "$KIT/kernel.release" "$K/kernel.release"
-cmp "$KIT/standalone-source-commit.txt" "$V/source-commit.txt"
+# Verify both independent immutable inputs before constructing a new audit kit.
+for p in "$K" "$V" "$ORIGINAL_KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
+test "$(cat "$ORIGINAL_KIT/source-commit.txt")" = "7e6f8b92ba0afe61f3d73d2e971d33be46d7de6e"
+test "$(cat "$V/source-commit.txt")" = "416022a69bacc8371a1bd43bab25c031e32d13a0"
+test "$(cat "$V/raw-vendor-source-commit.txt")" = "604f31739720e8329b903200519cb16eecb16733"
+cmp "$ORIGINAL_KIT/kernel-source-commit.txt" "$K/source-commit.txt"
+cmp "$V/kernel-source-commit.txt" "$K/source-commit.txt"
+cmp "$V/kernel.release" "$K/kernel.release"
+cmp "$ORIGINAL_KIT/kernel.release" "$K/kernel.release"
+sha256sum -c "$V/raw-vendor-manifest-SHA256SUMS"
+sha256sum -c "$V/package-manifest-SHA256SUMS"
+grep -qx 'ro.build.version.sdk=36' "$ORIGINAL_KIT/system-build.prop"
+# New audit kit contains only validated copies; no mutation of source kits.
+mkdir "$KIT"
+cp --reflink=auto --sparse=always "$ORIGINAL_KIT/system-td-arm64-vanilla.img.xz" "$KIT/"
+cp --reflink=auto --sparse=always "$V/vendor.img" "$V/boot-gts3llte.img" "$KIT/"
 cmp "$KIT/vendor.img" "$V/vendor.img"
+cmp "$KIT/system-td-arm64-vanilla.img.xz" "$ORIGINAL_KIT/system-td-arm64-vanilla.img.xz"
 cmp "$KIT/boot-gts3llte.img" "$V/boot-gts3llte.img"
-sha256sum -c "$KIT/input-manifest-SHA256SUMS"
-sha256sum -c "$KIT/package-manifest-SHA256SUMS"
-sha256sum -c "$KIT/standalone-manifest-SHA256SUMS"
-sha256sum "$KIT/SHA256SUMS" "$K/SHA256SUMS" "$V/SHA256SUMS" > "$ART/final-input-manifests.txt"
-grep -qx 'ro.build.version.sdk=36' "$KIT/system-build.prop"
+(cd "$KIT"; sha256sum system-td-arm64-vanilla.img.xz vendor.img boot-gts3llte.img > SHA256SUMS)
+sha256sum "$KIT/SHA256SUMS" "$K/SHA256SUMS" "$V/SHA256SUMS" "$ORIGINAL_KIT/SHA256SUMS" > "$ART/final-input-manifests.txt"
 python3 "$ROOT/scripts/ci/cleanup-mainline.py" prior
 df -h "$BASE"
 test "$(df -PB1 "$BASE" | awk 'NR==2 {print $4}')" -ge 21474836480

@@ -1,0 +1,2 @@
+# Audit 079 — vendor 19 compatibility rerun
+Standalone 48153719831 passed filesystem and payload checks. Assemble private audit input from unchanged Android 16 GSI, new standalone vendor, proven audio/sensors boot and pinned Linux 7.3.1 config. Verify original manifests and byte equality. Preserve strict, inherited and local experimental FCM verdicts separately using existing validator; no waiver of HAL checks. No device writes, no automatic install, no system image changes. Offline compatibility is not runtime certification. Vendor replacement mechanism follows after audit.

@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/vendor-48146920171-1"
+V="$BASE/artifacts/vendor-48755917488-1"
 P="$BASE/artifacts/package-48142321498-1"
 OLDV="$BASE/artifacts/vendor-47625322913-1"
 AOSP="$BASE/aosp15"
@@ -21,7 +21,7 @@ test "$(cat "$P/fcm-experimental-exit.txt")" = 0
 grep -Fxq "kernel=$K" "$P/fcm-input-artifacts.txt"
 grep -Fxq "vendor=$OLDV" "$P/fcm-input-artifacts.txt"
 test "$(cat "$P/vendor-input.txt")" = "$OLDV/vendor.img"
-test "$(cat "$V/source-commit.txt")" = "604f31739720e8329b903200519cb16eecb16733"
+test "$(cat "$V/source-commit.txt")" = "7651d8b5b9eda78e2124aa6c505c791032617561"
 # Package FCM evidence applies to old vendor only, not this new image.
 printf '%s\n' "Historical package audit only; new vendor requires fresh VINTF audit." > "$OUT/fcm-status.txt"
 sha256sum "$V/SHA256SUMS" > "$OUT/raw-vendor-manifest-SHA256SUMS"

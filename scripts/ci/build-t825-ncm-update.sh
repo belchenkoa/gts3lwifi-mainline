@@ -88,47 +88,32 @@ report.write_text('\n'.join(sorted(selected))+'\n')
 print('USB module closure:',len(selected))
 PY
 depmod -b "$W/rd" "$REL"
-# Prefer existing GNU cross compiler, otherwise build with AOSP clang
-# and the checked-in NDK sysroot. No sudo or host package installation.
+# Private cross-toolchain, using the same signed Ubuntu archive method
+# already proven by the maintenance and standalone builders. No sudo.
 SRC="$ROOT/scripts/ci/t825-ncm-receive.c"
 DEST="$W/rd/bin/t825-receive"
-if command -v aarch64-linux-gnu-gcc >/dev/null && printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"; then
-    aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror "$SRC" -o "$DEST"
-    echo "Receiver compiler: GNU cross compiler"
-else
-    AOSP="$BASE/aosp15"
-    # AOSP's Soong NDK sysroot is assembled from prebuilts/ndk.
-    # Resolve clang and sysroot from this exact local checkout.
-    mapfile -t clangs < <(find "$AOSP/prebuilts/clang/host/linux-x86" -mindepth 3 -maxdepth 3 -path '*/bin/clang' | sort -V -r)
-    mapfile -t roots < <(find "$AOSP/prebuilts/ndk" "$AOSP/out/soong/ndk" -type d -name sysroot 2>/dev/null | sort -u)
-    # Some AOSP tags ship the NDK headers and libraries without a
-    # sysroot directory name. Discover roots by their target crt object.
-    while IFS= read -r crt; do
-        root=$(dirname "$(dirname "$(dirname "$(dirname "$crt")")")")
-        roots+=("$root")
-    done < <(find "$AOSP/prebuilts/ndk" "$AOSP/out/soong/ndk" -type f -path '*/aarch64-linux-android/*/crtbegin_static.o' 2>/dev/null)
-    built=0
-    for clang in "${clangs[@]}"; do
-        [ -x "$clang" ] || continue
-        for root in "${roots[@]}"; do
-            [ -f "$root/usr/include/stdio.h" ] || continue
-            [ -d "$root/usr/lib/aarch64-linux-android/29" ] || continue
-            if "$clang" --target=aarch64-linux-android29 --sysroot="$root" -fuse-ld=lld -static -O2 -Wall -Wextra -Werror "$SRC" -o "$DEST"; then
-                echo "Receiver compiler: $clang; sysroot: $root"
-                built=1
-                break 2
-            fi
-        done
-    done
-    if [ "$built" != 1 ]; then
-        # Soong also supports a static bionic executable natively, but
-        # do not modify its tree or recompile vendor as a fallback.
-        echo "No usable local Android NDK static sysroot; inspecting available paths"
-        printf 'clang: %s\n' "${clangs[@]}"
-        printf 'sysroot: %s\n' "${roots[@]}"
-        exit 1
-    fi
-fi
+D="$W/cross-toolchain"
+mkdir -p "$D"/{lists/partial,cache/archives/partial,root}
+(
+cd "$D"
+printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy main universe' > sources.list
+opts=(-o "Dir::Etc::sourcelist=$PWD/sources.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o "Dir::Cache=$PWD/cache" -o APT::Architecture=amd64 -o APT::Architectures=amd64 -o Acquire::Retries=3)
+apt-get "${opts[@]}" update
+apt-get "${opts[@]}" download gcc-11-aarch64-linux-gnu cpp-11-aarch64-linux-gnu gcc-11-aarch64-linux-gnu-base binutils-aarch64-linux-gnu libgcc-11-dev-arm64-cross libc6-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross libgcc-s1-arm64-cross libisl23 libmpc3 libmpfr6 libgmp10 libzstd1 zlib1g binutils-common libbinutils libctf0 libctf-nobfd0
+for pkg in *.deb; do dpkg-deb -x "$pkg" root; done
+sha256sum *.deb > "$OUT/cross-toolchain-packages.txt"
+)
+R="$D/root"
+CC="$R/usr/bin/aarch64-linux-gnu-gcc-11"
+test -x "$CC"
+export PATH="$R/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$R/usr/lib/x86_64-linux-gnu:$R/lib/x86_64-linux-gnu"
+export GCC_EXEC_PREFIX="$R/usr/lib/gcc-cross/"
+FLAGS=(--sysroot="$R" -B"$R/usr/lib/gcc-cross/aarch64-linux-gnu/11/" -B"$R/usr/aarch64-linux-gnu/bin/" -B"$R/usr/aarch64-linux-gnu/lib/" -isystem "$R/usr/aarch64-linux-gnu/include" -L"$R/usr/aarch64-linux-gnu/lib")
+"$CC" --version
+printf 'int main(void){return 0;}\n' | "$CC" "${FLAGS[@]}" -static -x c - -o "$W/cross-probe"
+"$CC" "${FLAGS[@]}" -static -O2 -Wall -Wextra -Werror "$SRC" -o "$DEST"
+unset GCC_EXEC_PREFIX LD_LIBRARY_PATH
 readelf -h -l "$W/rd/bin/t825-receive" > "$OUT/receiver-elf.txt"
 grep -q AArch64 "$OUT/receiver-elf.txt"
 ! grep -q INTERP "$OUT/receiver-elf.txt"
@@ -153,5 +138,5 @@ cp "$V/boot-gts3llte.img" "$OUT/boot-gts3llte-audio-sensors.img"
 printf 'old=%s\nnew=%s\nbytes=%s\n' "$OLDHASH" "$NEWHASH" "$SIZE" > "$OUT/vendor-identities.txt"
 cp "$ROOT/scripts/ci/T825-SendVendorNcm.ps1" "$OUT/"
 sha256sum "$A/SHA256SUMS" "$V/SHA256SUMS" "$P/SHA256SUMS" "$OLD/SHA256SUMS" "$PREV/SHA256SUMS" > "$OUT/input-manifests.txt"
-(cd "$OUT"; sha256sum vendor.img boot-*.img *-init.txt vendor-identities.txt input-manifests.txt ncm-modules.txt receiver-elf.txt t825-ncm-receive.c T825-SendVendorNcm.ps1 > SHA256SUMS; sha256sum -c SHA256SUMS)
+(cd "$OUT"; sha256sum vendor.img boot-*.img *-init.txt vendor-identities.txt input-manifests.txt ncm-modules.txt receiver-elf.txt cross-toolchain-packages.txt t825-ncm-receive.c T825-SendVendorNcm.ps1 > SHA256SUMS; sha256sum -c SHA256SUMS)
 echo "Offline USB NCM vendor20 update kit: $OUT"

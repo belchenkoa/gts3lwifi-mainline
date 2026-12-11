@@ -1,0 +1,29 @@
+name: T825 autonomous NCM vendor20 kit
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-ncm-vendor-update.yml'
+      - 'scripts/ci/build-t825-ncm-update.sh'
+      - 'scripts/ci/t825-ncm-update-init.sh'
+      - 'scripts/ci/T825-SendVendorNcm.ps1'
+      - 'scripts/ci/t825-ncm-receive.c'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n scripts/ci/build-t825-ncm-update.sh
+          sh -n scripts/ci/t825-ncm-update-init.sh
+          bash scripts/ci/build-t825-ncm-update.sh

@@ -1,4 +1,4 @@
-name: T825 offline vendor update kit
+name: T825 offline USB vendor update kit
 on:
   push:
     branches: [android-mainline-t825]
@@ -6,6 +6,7 @@ on:
       - '.github/workflows/mainline-vendor-update.yml'
       - 'scripts/ci/build-t825-vendor-update.sh'
       - 'scripts/ci/t825-vendor-transaction-init.sh'
+      - 'scripts/ci/T825-StageVendor.ps1'
   workflow_dispatch:
 permissions:
   contents: read

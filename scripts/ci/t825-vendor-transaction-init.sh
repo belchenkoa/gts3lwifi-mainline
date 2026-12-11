@@ -6,12 +6,14 @@ OLD=@OLD@
 NEW=@NEW@
 SIZE=@SIZE@
 MODE=@MODE@
+LOOP=
 stop() { echo "$*"; sync; while :; do sleep 60; done; }
 fail() {
     echo "STOP: $*"
     sync
-    if grep -q ' /store ' /proc/mounts; then umount /store || echo 'STORE STILL MOUNTED'; fi
     if grep -q ' /source ' /proc/mounts; then umount /source || echo 'SOURCE STILL MOUNTED'; fi
+    if [ -n "$LOOP" ]; then losetup -d "$LOOP" || echo 'LOOP STILL ATTACHED'; fi
+    if grep -q ' /store ' /proc/mounts; then umount /store || echo 'STORE STILL MOUNTED'; fi
     blockdev --setro "$P" || echo 'WARNING: cannot restore read-only'
     stop 'Return to lk2nd manually. Do not retry blindly.'
 }
@@ -55,21 +57,20 @@ T=$D/vendor.pending.img
 if [ "$MODE" = update ]; then
     hashok "$OLD" "$V" || fail 'Installed vendor does not match baseline'
     [ ! -e "$B" ] && [ ! -L "$B" ] || fail 'Backup already exists'
-    S=/dev/mmcblk1p1
-    for i in $(seq 30); do [ -b "$S" ] && break; sleep 1; done
-    [ -b "$S" ] || fail 'No microSD partition mmcblk1p1'
-    [ "$(cat /sys/class/block/mmcblk1/device/type)" = SD ] || fail 'Source is not SD'
-    [ "$(cat /sys/class/block/mmcblk1/removable)" = 1 ] || fail 'Source not removable'
-    blockdev --setro "$S" || fail 'Cannot protect SD'
-    [ "$(blockdev --getro "$S")" = 1 ] || fail 'SD read-only guard failed'
-    [ "$(probe LABEL "$S")" = T825UPDATE ] || fail 'SD label must be T825UPDATE'
-    case "$(probe TYPE "$S")" in
-      vfat) mount -t vfat -o ro "$S" /source || fail 'SD mount failed';;
-      ext4) mount -t ext4 -o ro,noload "$S" /source || fail 'SD mount failed';;
-      *) fail 'Use FAT32 or ext4 microSD';;
-    esac
-    SRC=/source/vendor.img
-    [ -f "$SRC" ] && [ ! -L "$SRC" ] || fail 'Missing SD vendor.img'
+    # Android already received the exact image by adb push. No live vendor
+    # replacement, no ADB root, no microSD, no new USB gadget required.
+    # Userdata is a nested unencrypted ext4 file; mount it read-only.
+    LOOP=$(losetup -f) || fail 'No free loop device'
+    [ -b "$LOOP" ] || fail 'Invalid loop device'
+    losetup -r "$LOOP" "$D/userdata.img" || fail 'Cannot attach data read-only'
+    [ "$(blockdev --getro "$LOOP")" = 1 ] || fail 'Data loop read-only guard failed'
+    mount -t ext4 -o ro,noload "$LOOP" /source || fail 'Cannot mount nested data read-only'
+    # Refuse path traversal through symlinked directories.
+    for p in /source/media /source/media/0 /source/media/0/Download; do
+        [ -d "$p" ] && [ ! -L "$p" ] || fail "Invalid staging directory $p"
+    done
+    SRC=/source/media/0/Download/T825-vendor19.img
+    [ -f "$SRC" ] && [ ! -L "$SRC" ] || fail 'Missing staged T825-vendor19.img'
     [ "$(stat -c %s "$SRC")" = "$SIZE" ] || fail 'Wrong source size'
     hashok "$NEW" "$SRC" || fail 'Wrong source SHA256'
     checkfs "$SRC" || fail 'Source ext4 check failed'
@@ -84,10 +85,28 @@ elif [ "$MODE" = rollback ]; then
 else
     fail 'Invalid mode'
 fi
+# Detach source before changing outer filesystem mount state.
+if [ "$MODE" = update ]; then
+    umount /source || fail 'Cannot unmount source'
+    losetup -d "$LOOP" || fail 'Cannot detach source'
+    LOOP=
+fi
 umount /store || fail 'Cannot unmount read-only store'
 blockdev --setrw "$P" || fail 'Cannot enable writes'
 [ "$(blockdev --getro "$P")" = 0 ] || fail 'Write guard failed'
 mount -t ext4 -o rw "$P" /store || fail 'Cannot mount store for update'
+if [ "$MODE" = update ]; then
+    LOOP=$(losetup -f) || fail 'No free loop device'
+    [ -b "$LOOP" ] || fail 'Invalid loop device'
+    losetup -r "$LOOP" "$D/userdata.img" || fail 'Cannot reattach data read-only'
+    [ "$(blockdev --getro "$LOOP")" = 1 ] || fail 'Data loop read-only guard failed'
+    mount -t ext4 -o ro,noload "$LOOP" /source || fail 'Cannot remount nested data'
+    for p in /source/media /source/media/0 /source/media/0/Download; do
+        [ -d "$p" ] && [ ! -L "$p" ] || fail "Invalid staging directory $p"
+    done
+    [ -f "$SRC" ] && [ ! -L "$SRC" ] || fail 'Source disappeared'
+    hashok "$NEW" "$SRC" || fail 'Source changed after preflight'
+fi
 if [ "$MODE" = update ]; then
     [ ! -e "$T" ] && [ ! -L "$T" ] || fail 'Pending path appeared'
     cp "$SRC" "$T" || fail 'Copy failed (original vendor remains)'
@@ -106,8 +125,12 @@ fi
 sync
 hashok "$EXPECT" "$V" || fail 'Final hash mismatch'
 checkfs "$V" || fail 'Final vendor ext4 check failed'
+if [ "$MODE" = update ]; then
+    umount /source || fail 'Data unmount failed'
+    losetup -d "$LOOP" || fail 'Data loop detach failed'
+    LOOP=
+fi
 umount /store || fail 'Store unmount failed'
-if [ "$MODE" = update ]; then umount /source || fail 'SD unmount failed'; fi
 blockdev --setro "$P" || fail 'Cannot restore read-only'
 [ "$(blockdev --getro "$P")" = 1 ] || fail 'Read-only restore failed'
 checkfs "$P" || stop 'Postcheck failed; do not boot Android'

@@ -9,7 +9,7 @@ V="$BASE/artifacts/standalone-48153719831-1"
 P="$BASE/artifacts/package-48142321498-1"
 K="$BASE/artifacts/kernel-47892877596-1"
 OLD="$BASE/artifacts/standalone-48001045700-1"
-OUT="$BASE/artifacts/vendor-update-$ID"
+OUT="$BASE/artifacts/vendor-usb-update-$ID"
 mkdir -p "$OUT" "$BASE/logs"
 exec > >(tee "$BASE/logs/vendor-update-$ID.log" "$OUT/build.log") 2>&1
 trap 'rc=$?; echo "Vendor update packaging exit: $rc"; exit "$rc"' EXIT
@@ -25,9 +25,9 @@ OLDHASH=$(sha256sum "$OLD/vendor.img" | cut -d' ' -f1)
 test "$OLDHASH" = 19940a4ce675a8494ac3d7592203062436f11123c3e968fb68bdf8f6dabd00de
 NEWHASH=$(sha256sum "$V/vendor.img" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$V/vendor.img")
-test "$SIZE" -lt 4294967296
+test "$SIZE" -gt 0
 e2fsck -fn "$V/vendor.img"
-for c in MMC MMC_BLOCK MMC_SDHCI_MSM FAT_FS VFAT_FS NLS_CODEPAGE_437 NLS_ISO8859_1; do grep -qx "CONFIG_$c=y" "$K/kernel.config"; done
+for c in MMC MMC_BLOCK MMC_SDHCI_MSM BLK_DEV_LOOP EXT4_FS; do grep -qx "CONFIG_$c=y" "$K/kernel.config"; done
 W=$(mktemp -d "$BASE/vendor-update-$ID.XXXXXX")
 trap 'rc=$?; echo "Vendor update packaging exit: $rc; workspace: $W"; exit "$rc"' EXIT
 python3 - "$P/boot-gts3llte-maintenance.img" "$W" <<'PY'
@@ -48,6 +48,10 @@ test -f "$W/rd/init"
 test -x "$W/rd/bin/busybox"
 test -x "$W/rd/bin/e2fsck"
 test -x "$W/rd/bin/blkid"
+# Check ARM64 BusyBox applet availability without executing on x86.
+strings "$W/rd/bin/busybox" > "$W/busybox-strings.txt"
+grep -Fx losetup "$W/busybox-strings.txt" > "$OUT/busybox-loop-evidence.txt"
+grep -Fx sha256sum "$W/busybox-strings.txt" >> "$OUT/busybox-loop-evidence.txt"
 MK="$BASE/aosp15/system/tools/mkbootimg/mkbootimg.py"
 for mode in update rollback; do
   sed -e "s/@OLD@/$OLDHASH/g" -e "s/@NEW@/$NEWHASH/g" -e "s/@SIZE@/$SIZE/g" -e "s/@MODE@/$mode/g" "$ROOT/scripts/ci/t825-vendor-transaction-init.sh" > "$W/rd/init"
@@ -66,6 +70,7 @@ done
 cp --reflink=auto --sparse=always "$V/vendor.img" "$OUT/vendor.img"
 cp "$V/boot-gts3llte.img" "$OUT/boot-gts3llte-audio-sensors.img"
 printf 'old=%s\nnew=%s\nbytes=%s\n' "$OLDHASH" "$NEWHASH" "$SIZE" > "$OUT/vendor-identities.txt"
+cp "$ROOT/scripts/ci/T825-StageVendor.ps1" "$OUT/"
 sha256sum "$A/SHA256SUMS" "$V/SHA256SUMS" "$P/SHA256SUMS" "$OLD/SHA256SUMS" > "$OUT/input-manifests.txt"
-(cd "$OUT"; sha256sum vendor.img boot-*.img *-init.txt vendor-identities.txt input-manifests.txt > SHA256SUMS; sha256sum -c SHA256SUMS)
-echo "Offline vendor update kit: $OUT"
+(cd "$OUT"; sha256sum vendor.img boot-*.img *-init.txt vendor-identities.txt input-manifests.txt busybox-loop-evidence.txt T825-StageVendor.ps1 > SHA256SUMS; sha256sum -c SHA256SUMS)
+echo "Offline USB-staged vendor update kit: $OUT"

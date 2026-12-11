@@ -88,15 +88,47 @@ report.write_text('\n'.join(sorted(selected))+'\n')
 print('USB module closure:',len(selected))
 PY
 depmod -b "$W/rd" "$REL"
-# Install missing cross compiler and static target libc on this runner only.
-if ! command -v aarch64-linux-gnu-gcc >/dev/null || ! printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"; then
-    sudo -n apt-get -o Acquire::Retries=3 update
-    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+# Prefer existing GNU cross compiler, otherwise build with AOSP clang
+# and the checked-in NDK sysroot. No sudo or host package installation.
+SRC="$ROOT/scripts/ci/t825-ncm-receive.c"
+DEST="$W/rd/bin/t825-receive"
+if command -v aarch64-linux-gnu-gcc >/dev/null && printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"; then
+    aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror "$SRC" -o "$DEST"
+    echo "Receiver compiler: GNU cross compiler"
+else
+    AOSP="$BASE/aosp15"
+    # AOSP's Soong NDK sysroot is assembled from prebuilts/ndk.
+    # Resolve clang and sysroot from this exact local checkout.
+    mapfile -t clangs < <(find "$AOSP/prebuilts/clang/host/linux-x86" -mindepth 3 -maxdepth 3 -path '*/bin/clang' | sort -V -r)
+    mapfile -t roots < <(find "$AOSP/prebuilts/ndk" "$AOSP/out/soong/ndk" -type d -name sysroot 2>/dev/null | sort -u)
+    # Some AOSP tags ship the NDK headers and libraries without a
+    # sysroot directory name. Discover roots by their target crt object.
+    while IFS= read -r crt; do
+        root=$(dirname "$(dirname "$(dirname "$(dirname "$crt")")")")
+        roots+=("$root")
+    done < <(find "$AOSP/prebuilts/ndk" "$AOSP/out/soong/ndk" -type f -path '*/aarch64-linux-android/*/crtbegin_static.o' 2>/dev/null)
+    built=0
+    for clang in "${clangs[@]}"; do
+        [ -x "$clang" ] || continue
+        for root in "${roots[@]}"; do
+            [ -f "$root/usr/include/stdio.h" ] || continue
+            [ -d "$root/usr/lib/aarch64-linux-android/29" ] || continue
+            if "$clang" --target=aarch64-linux-android29 --sysroot="$root" -fuse-ld=lld -static -O2 -Wall -Wextra -Werror "$SRC" -o "$DEST"; then
+                echo "Receiver compiler: $clang; sysroot: $root"
+                built=1
+                break 2
+            fi
+        done
+    done
+    if [ "$built" != 1 ]; then
+        # Soong also supports a static bionic executable natively, but
+        # do not modify its tree or recompile vendor as a fallback.
+        echo "No usable local Android NDK static sysroot; inspecting available paths"
+        printf 'clang: %s\n' "${clangs[@]}"
+        printf 'sysroot: %s\n' "${roots[@]}"
+        exit 1
+    fi
 fi
-command -v aarch64-linux-gnu-gcc
-aarch64-linux-gnu-gcc --version
-printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"
-aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror "$ROOT/scripts/ci/t825-ncm-receive.c" -o "$W/rd/bin/t825-receive"
 readelf -h -l "$W/rd/bin/t825-receive" > "$OUT/receiver-elf.txt"
 grep -q AArch64 "$OUT/receiver-elf.txt"
 ! grep -q INTERP "$OUT/receiver-elf.txt"

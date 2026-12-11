@@ -88,6 +88,14 @@ report.write_text('\n'.join(sorted(selected))+'\n')
 print('USB module closure:',len(selected))
 PY
 depmod -b "$W/rd" "$REL"
+# Install missing cross compiler and static target libc on this runner only.
+if ! command -v aarch64-linux-gnu-gcc >/dev/null || ! printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"; then
+    sudo -n apt-get -o Acquire::Retries=3 update
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+fi
+command -v aarch64-linux-gnu-gcc
+aarch64-linux-gnu-gcc --version
+printf 'int main(void){return 0;}\n' | aarch64-linux-gnu-gcc -static -x c - -o "$W/cross-probe"
 aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror "$ROOT/scripts/ci/t825-ncm-receive.c" -o "$W/rd/bin/t825-receive"
 readelf -h -l "$W/rd/bin/t825-receive" > "$OUT/receiver-elf.txt"
 grep -q AArch64 "$OUT/receiver-elf.txt"

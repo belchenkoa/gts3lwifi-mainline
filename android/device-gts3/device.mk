@@ -145,6 +145,7 @@ PRODUCT_COPY_FILES += \
 # 40 ms periods: shorter ones underran before the ADSP took its first buffer.
 PRODUCT_VENDOR_PROPERTIES += \
     persist.vendor.audio.primary.latency_ms=40 \
+    ro.vendor.gts3.audio.real_pcm=true \
     ro.audio.alsa.silence_on_underrun=true
 
 # --- Wi-Fi: wpa_supplicant and hostapd on nl80211 (ath10k) ---

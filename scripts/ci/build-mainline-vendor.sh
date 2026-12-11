@@ -363,6 +363,8 @@ rsync -a --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
 echo "Checking vendor patches: $(date -Is)"
 guarded patch-check 30 15 bash device/samsung/gts3/patches/apply.sh --check
 guarded patch-apply 30 15 bash device/samsung/gts3/patches/apply.sh
+python3 "$ROOT/android/device-gts3/patches/gts3-real-alsa.py" "$AOSP/hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp" "$ART"
+
 # Mesa's Android makefile explicitly puts /usr/bin before the inherited PATH.
 # Patch only the known host-tool invocation, idempotently, in the build checkout.
 python3 - "$AOSP/external/mesa3d-upstream/android" "$TOOLS/bin" <<'PY'

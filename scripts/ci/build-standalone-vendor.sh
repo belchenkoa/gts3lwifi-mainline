@@ -4,7 +4,7 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/vendor-48755917488-1"
+V="$BASE/artifacts/vendor-48784755849-1"
 P="$BASE/artifacts/package-48142321498-1"
 OLDV="$BASE/artifacts/vendor-47625322913-1"
 AOSP="$BASE/aosp15"
@@ -21,7 +21,7 @@ test "$(cat "$P/fcm-experimental-exit.txt")" = 0
 grep -Fxq "kernel=$K" "$P/fcm-input-artifacts.txt"
 grep -Fxq "vendor=$OLDV" "$P/fcm-input-artifacts.txt"
 test "$(cat "$P/vendor-input.txt")" = "$OLDV/vendor.img"
-test "$(cat "$V/source-commit.txt")" = "7651d8b5b9eda78e2124aa6c505c791032617561"
+test "$(cat "$V/source-commit.txt")" = "b6563434d73e0189ed445e2d7887e3e8bf979bfb"
 # Package FCM evidence applies to old vendor only, not this new image.
 printf '%s\n' "Historical package audit only; new vendor requires fresh VINTF audit." > "$OUT/fcm-status.txt"
 sha256sum "$V/SHA256SUMS" > "$OUT/raw-vendor-manifest-SHA256SUMS"
@@ -171,7 +171,7 @@ python3 "$ROOT/scripts/ci/standalone-overlay.py" "$IMG" "$ST" "$W" "$FW_CONTEXT"
 e2fsck -fn "$IMG" | tee "$OUT/ext4-check.log"
 cp "$P/boot-gts3llte-audio-sensors.img" "$OUT/boot-gts3llte.img"
 # Assert the new vendor payload is actually present in the offline image.
-for f in /overlay/Gts3BrightnessOverlay.apk /lib64/android.hardware.sensors@2.1-gts3-iio-subhal.so /bin/gts3-audio-init.sh; do
+for f in /apex/com.android.hardware.audio.apex /overlay/Gts3BrightnessOverlay.apk /lib64/android.hardware.sensors@2.1-gts3-iio-subhal.so /bin/gts3-audio-init.sh; do
   debugfs -R "stat $f" "$IMG" 2>&1 | tee -a "$OUT/new-vendor-payload.txt" | grep -q "Inode:"
 done
 cp "$P/gsi-source-commit.txt" "$OUT/"

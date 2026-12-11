@@ -96,8 +96,13 @@ D="$W/cross-toolchain"
 mkdir -p "$D"/{lists/partial,cache/archives/partial,root}
 (
 cd "$D"
-printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy main universe' > sources.list
-opts=(-o "Dir::Etc::sourcelist=$PWD/sources.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o "Dir::Cache=$PWD/cache" -o APT::Architecture=amd64 -o APT::Architectures=amd64 -o Acquire::Retries=3)
+printf '%s\n' \
+  'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy main universe' \
+  'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy-updates main universe' \
+  'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu jammy-security main universe' > sources.list
+# Do not let installed host package versions influence this private toolchain.
+: > status
+opts=(-o "Dir::Etc::sourcelist=$PWD/sources.list" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$PWD/lists" -o "Dir::State::status=$PWD/status" -o "Dir::Cache=$PWD/cache" -o APT::Architecture=amd64 -o APT::Architectures=amd64 -o Acquire::Retries=3)
 apt-get "${opts[@]}" update
 apt-get "${opts[@]}" download gcc-11-aarch64-linux-gnu cpp-11-aarch64-linux-gnu gcc-11-aarch64-linux-gnu-base binutils-aarch64-linux-gnu libgcc-11-dev-arm64-cross libc6-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross libgcc-s1-arm64-cross libisl23 libmpc3 libmpfr6 libgmp10 libzstd1 zlib1g binutils-common libbinutils libctf0 libctf-nobfd0
 for pkg in *.deb; do dpkg-deb -x "$pkg" root; done

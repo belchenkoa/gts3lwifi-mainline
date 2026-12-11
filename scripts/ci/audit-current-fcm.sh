@@ -5,7 +5,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 K="$BASE/artifacts/kernel-47892877596-1"
-V="$BASE/artifacts/standalone-48757857652-1"
+V="$BASE/artifacts/standalone-48792964014-1"
 ORIGINAL_KIT="$BASE/artifacts/test-kit-48001449954-1"
 KIT="$BASE/artifacts/fcm-input-$ID"
 ART="$BASE/artifacts/fcm-audit-$ID"
@@ -15,8 +15,8 @@ trap 'rc=$?; echo "FCM audit exit: $rc"; exit "$rc"' EXIT
 # Verify both independent immutable inputs before constructing a new audit kit.
 for p in "$K" "$V" "$ORIGINAL_KIT"; do (cd "$p"; sha256sum -c SHA256SUMS); done
 test "$(cat "$ORIGINAL_KIT/source-commit.txt")" = "7e6f8b92ba0afe61f3d73d2e971d33be46d7de6e"
-test "$(cat "$V/source-commit.txt")" = "32eca9ac871de081c4a9279ec08fd892a14cfad3"
-test "$(cat "$V/raw-vendor-source-commit.txt")" = "7651d8b5b9eda78e2124aa6c505c791032617561"
+test "$(cat "$V/source-commit.txt")" = "3743f08194261e991f453c765f6b4da9276f465e"
+test "$(cat "$V/raw-vendor-source-commit.txt")" = "b6563434d73e0189ed445e2d7887e3e8bf979bfb"
 cmp "$ORIGINAL_KIT/kernel-source-commit.txt" "$K/source-commit.txt"
 cmp "$V/kernel-source-commit.txt" "$K/source-commit.txt"
 cmp "$V/kernel.release" "$K/kernel.release"

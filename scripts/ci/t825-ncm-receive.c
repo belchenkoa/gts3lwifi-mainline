@@ -55,7 +55,7 @@ int main(int argc,char **argv) {
     if(setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout)<0) die("receive timeout");
     if(setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout)<0) die("send timeout");
     char hdr[73],want[74];
-    if(snprintf(want,sizeof want,"T825V20\n%s\n",argv[3])!=73) reject("header size");
+    if(snprintf(want,sizeof want,"T825V21\n%s\n",argv[3])!=73) reject("header size");
     rd(fd,hdr,sizeof hdr);
     if(memcmp(hdr,want,sizeof hdr)) reject("Wrong protocol/image identity");
     int out=open(argv[1],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);

@@ -15,7 +15,7 @@ try {
     $client.SendTimeout = 60000
     $client.ReceiveTimeout = 60000
     $stream = $client.GetStream()
-    $header = [System.Text.Encoding]::ASCII.GetBytes("T825V20"+[char]10+$ids.new+[char]10)
+    $header = [System.Text.Encoding]::ASCII.GetBytes("T825V21"+[char]10+$ids.new+[char]10)
     $stream.Write($header,0,$header.Length)
     $inputFile = [System.IO.File]::OpenRead($file)
     $inputFile.CopyTo($stream,1048576)
@@ -29,7 +29,7 @@ try {
         $offset += $n
     }
     if ([System.Text.Encoding]::ASCII.GetString($reply) -cne ("RECEIVED"+[char]10)) { throw 'Invalid receiver response' }
-    Write-Host 'TRANSPORT COMPLETE. Wait for VENDOR20 update VERIFIED on tablet. Not an installation verdict.'
+    Write-Host 'TRANSPORT COMPLETE. Wait for VENDOR21 update VERIFIED on tablet. Not an installation verdict.'
 } finally {
     if ($null -ne $inputFile) { $inputFile.Dispose() }
     $client.Dispose()

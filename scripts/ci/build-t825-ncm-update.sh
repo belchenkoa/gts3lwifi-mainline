@@ -4,11 +4,11 @@ export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-A="$BASE/artifacts/fcm-audit-48769083330-1"
-V="$BASE/artifacts/standalone-48757857652-1"
+A="$BASE/artifacts/fcm-audit-48795074000-1"
+V="$BASE/artifacts/standalone-48792964014-1"
 P="$BASE/artifacts/package-48142321498-1"
 K="$BASE/artifacts/kernel-47892877596-1"
-OLD="$BASE/artifacts/standalone-48153719831-1"
+OLD="$BASE/artifacts/standalone-48757857652-1"
 OUT="$BASE/artifacts/vendor-ncm-update-$ID"
 mkdir -p "$OUT" "$BASE/logs"
 exec > >(tee "$BASE/logs/vendor-ncm-update-$ID.log" "$OUT/build.log") 2>&1
@@ -22,12 +22,16 @@ sha256sum -c "$A/final-input-manifests.txt"
 cmp "$V/kernel-source-commit.txt" "$K/source-commit.txt"
 cmp "$V/boot-gts3llte.img" "$P/boot-gts3llte-audio-sensors.img"
 OLDHASH=$(sha256sum "$OLD/vendor.img" | cut -d' ' -f1)
-PREV="$BASE/artifacts/vendor-usb-update-48738273493-1"
+PREV="$BASE/artifacts/vendor-ncm-update-48774911822-1"
 (cd "$PREV"; sha256sum -c SHA256SUMS)
 grep -Fxq "new=$OLDHASH" "$PREV/vendor-identities.txt"
-grep -Fxq "old=19940a4ce675a8494ac3d7592203062436f11123c3e968fb68bdf8f6dabd00de" "$PREV/vendor-identities.txt"
-test "$(cat "$OLD/source-commit.txt")" = 416022a69bacc8371a1bd43bab25c031e32d13a0
-test "$(cat "$V/source-commit.txt")" = 32eca9ac871de081c4a9279ec08fd892a14cfad3
+V19="$BASE/artifacts/standalone-48153719831-1"
+(cd "$V19"; sha256sum -c SHA256SUMS)
+V19HASH=$(sha256sum "$V19/vendor.img" | cut -d' ' -f1)
+grep -Fxq "old=$V19HASH" "$PREV/vendor-identities.txt"
+test "$(cat "$V19/source-commit.txt")" = 416022a69bacc8371a1bd43bab25c031e32d13a0
+test "$(cat "$OLD/source-commit.txt")" = 32eca9ac871de081c4a9279ec08fd892a14cfad3
+test "$(cat "$V/source-commit.txt")" = 3743f08194261e991f453c765f6b4da9276f465e
 NEWHASH=$(sha256sum "$V/vendor.img" | cut -d' ' -f1)
 SIZE=$(stat -c %s "$V/vendor.img")
 test "$SIZE" -gt 0
@@ -125,7 +129,7 @@ grep -q AArch64 "$OUT/receiver-elf.txt"
 cp "$ROOT/scripts/ci/t825-ncm-receive.c" "$OUT/"
 MK="$BASE/aosp15/system/tools/mkbootimg/mkbootimg.py"
 for mode in update rollback; do
-  sed -e "s/@OLD@/$OLDHASH/g" -e "s/@NEW@/$NEWHASH/g" -e "s/@SIZE@/$SIZE/g" -e "s/@MODE@/$mode/g" "$ROOT/scripts/ci/t825-ncm-update-init.sh" > "$W/rd/init"
+  sed -e "s/@OLD@/$OLDHASH/g" -e "s/@NEW@/$NEWHASH/g" -e "s/@SIZE@/$SIZE/g" -e "s/@MODE@/$mode/g" -e "s/@V19@/$V19HASH/g" "$ROOT/scripts/ci/t825-ncm-update-init.sh" > "$W/rd/init"
   chmod 755 "$W/rd/init"
   sh -n "$W/rd/init"
   cp "$W/rd/init" "$OUT/$mode-init.txt"
@@ -142,6 +146,6 @@ cp --reflink=auto --sparse=always "$V/vendor.img" "$OUT/vendor.img"
 cp "$V/boot-gts3llte.img" "$OUT/boot-gts3llte-audio-sensors.img"
 printf 'old=%s\nnew=%s\nbytes=%s\n' "$OLDHASH" "$NEWHASH" "$SIZE" > "$OUT/vendor-identities.txt"
 cp "$ROOT/scripts/ci/T825-SendVendorNcm.ps1" "$OUT/"
-sha256sum "$A/SHA256SUMS" "$V/SHA256SUMS" "$P/SHA256SUMS" "$OLD/SHA256SUMS" "$PREV/SHA256SUMS" > "$OUT/input-manifests.txt"
+sha256sum "$A/SHA256SUMS" "$V/SHA256SUMS" "$P/SHA256SUMS" "$OLD/SHA256SUMS" "$PREV/SHA256SUMS" "$V19/SHA256SUMS" > "$OUT/input-manifests.txt"
 (cd "$OUT"; sha256sum vendor.img boot-*.img *-init.txt vendor-identities.txt input-manifests.txt ncm-modules.txt receiver-elf.txt cross-toolchain-packages.txt t825-ncm-receive.c T825-SendVendorNcm.ps1 > SHA256SUMS; sha256sum -c SHA256SUMS)
-echo "Offline USB NCM vendor20 update kit: $OUT"
+echo "Offline USB NCM vendor21 update kit: $OUT"

@@ -49,10 +49,14 @@ for n in system userdata log vendor; do
     [ -f "$D/$n.img" ] && [ ! -L "$D/$n.img" ] || fail "Invalid $n image"
 done
 V=$D/vendor.img
-B=$D/vendor.previous-v19.img
+B=$D/vendor.previous-v20.img
+H=$D/vendor.previous-v19.img
+V19=@V19@
 F=$D/vendor.previous.img
 [ -f "$F" ] && [ ! -L "$F" ] || fail 'Original backup missing'
 hashok "$ORIGINAL" "$F" || fail 'Original backup hash mismatch'
+[ -f "$H" ] && [ ! -L "$H" ] || fail 'Vendor19 backup missing'
+hashok "$V19" "$H" || fail 'Vendor19 backup hash mismatch'
 T=$D/vendor.pending.img
 [ ! -e "$T" ] && [ ! -L "$T" ] || fail 'Pending file exists: investigate before retry'
 if [ "$MODE" = update ]; then
@@ -138,8 +142,9 @@ sync
 hashok "$EXPECT" "$V" || fail 'Final hash mismatch'
 checkfs "$V" || fail 'Final vendor ext4 check failed'
 hashok "$ORIGINAL" "$F" || fail 'Original backup changed'
+hashok "$V19" "$H" || fail 'Vendor19 backup changed'
 umount /store || fail 'Store unmount failed'
 blockdev --setro "$P" || fail 'Cannot restore read-only'
 [ "$(blockdev --getro "$P")" = 1 ] || fail 'Read-only restore failed'
 checkfs "$P" || stop 'Postcheck failed; do not boot Android'
-stop "VENDOR20 $MODE VERIFIED. Return to lk2nd manually."
+stop "VENDOR21 $MODE VERIFIED. Return to lk2nd manually."

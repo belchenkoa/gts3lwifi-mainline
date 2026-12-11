@@ -1,4 +1,4 @@
-name: T825 autonomous NCM vendor20 kit
+name: T825 autonomous NCM vendor21 kit
 on:
   push:
     branches: [android-mainline-t825]

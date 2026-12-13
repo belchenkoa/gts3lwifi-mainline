@@ -17,7 +17,7 @@ mkdir "$W/classes" "$W/dex"
 APP="$ROOT/tools/hardware-test"
 mapfile -d '' SOURCES < <(find "$APP/src" -type f -name '*.java' -print0 | sort -z)
 test "${#SOURCES[@]}" -gt 0
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -d "$W/classes" "${SOURCES[@]}"
+javac -encoding UTF-8 --release 8 -classpath "$JAR" -d "$W/classes" "${SOURCES[@]}"
 jar cf "$W/classes.jar" -C "$W/classes" .
 "$BT/d8" --min-api 26 --lib "$JAR" --output "$W/dex" "$W/classes.jar"
 "$BT/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name 23.1 -o "$W/unsigned.apk"

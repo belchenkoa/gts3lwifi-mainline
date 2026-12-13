@@ -1,0 +1,65 @@
+name: T825 integration23 gated test kit
+on:
+  push:
+    branches: [integration/upstream-20261213]
+    paths:
+      - '.github/workflows/mainline-integration23-kit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/integration/upstream-20261213'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require exact successful kernel and vendor attempts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for pair in "NaN" ; do :; done
+          for spec in '49152979011:448bee6a44064e88eb12ad279ce0fb49c175c7eb' '49153088806:d46e2ec14bfdb6360e5092eb4217bee92c6e818e'; do
+            id="${spec%%:*}"
+            sha="${spec#*:}"
+            while :; do
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+              test "$(jq -r .head_sha <<< "$result")" = "$sha"
+              test "$(jq -r .run_attempt <<< "$result")" = 1
+              status=$(jq -r .status <<< "$result")
+              echo "$id: $status"
+              if [[ "$status" == completed ]]; then
+                test "$(jq -r .conclusion <<< "$result")" = success
+                break
+              fi
+              sleep 60
+            done
+          done
+  kit:
+    needs: gate
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/integration/upstream-20261213'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    concurrency:
+      group: mainline-oni-chan
+      cancel-in-progress: false
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate versioned scripts
+        run: |
+          for f in scripts/ci/package-integration23.sh scripts/ci/build-standalone-vendor-v23.sh scripts/ci/audit-current-fcm-v23.sh scripts/ci/build-t825-touch-v23.sh scripts/ci/build-t825-ncm-update-v23.sh; do bash -n "$f"; done
+          sh -n scripts/ci/t825-ncm-update-init-v23.sh
+      - name: Prepare new matched kernel and boot package
+        run: bash scripts/ci/package-integration23.sh
+      - name: Assemble standalone vendor with new kernel modules
+        run: bash scripts/ci/build-standalone-vendor-v23.sh
+      - name: Fresh VINTF audit on exact standalone and pinned Android16 GSI
+        run: bash scripts/ci/audit-current-fcm-v23.sh
+      - name: Build exact-hash V21 upgrade and rollback kit
+        run: bash scripts/ci/build-t825-ncm-update-v23.sh
+      - name: Record local artifact path
+        run: echo "Local kit $HOME/android/mainline/artifacts/vendor-ncm-update-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"

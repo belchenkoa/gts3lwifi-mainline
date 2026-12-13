@@ -359,7 +359,8 @@ echo "Source sync complete: $(date -Is)"
 guarded resolved-manifest 15 10 repo manifest -r -o "$ART/resolved-manifest.xml"
 fi
 mkdir -p device/samsung/gts3
-rsync -a --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
+rsync -a --checksum --no-times --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
+bash "$ROOT/scripts/ci/migrate-codec2-patch.sh" "$AOSP" "$ART"
 echo "Checking vendor patches: $(date -Is)"
 guarded patch-check 30 15 bash device/samsung/gts3/patches/apply.sh --check
 guarded patch-apply 30 15 bash device/samsung/gts3/patches/apply.sh
@@ -395,7 +396,18 @@ PATH="$TOOLS/bin:/usr/bin:/usr/local/bin:$PATH" meson --version
 # Keep the original file and reject unexpected source changes.
 export GOMEMLIMIT=16GiB GOGC=40 GOMAXPROCS=4
 export BUILD_JOBS="${BUILD_JOBS:-4}"
-if (( BUILD_JOBS > 2 )); then BUILD_JOBS=2; fi
+# Preserve the proven two-job cap on the current 23 GiB runner. Scale only
+# when enough physical and available RAM exists; swap is not capacity here.
+RAM_JOBS=$(/usr/bin/python3 - <<'PY'
+import os
+m=dict((l.split(":")[0],int(l.split()[1])) for l in open("/proc/meminfo") if ":" in l)
+total=m["MemTotal"]//(1024*1024)
+avail=m["MemAvailable"]//(1024*1024)
+print(max(1,min(4,len(os.sched_getaffinity(0)),max(1,(total-16)//4),max(1,(avail-8)//4))))
+PY
+)
+if (( BUILD_JOBS > RAM_JOBS )); then BUILD_JOBS=$RAM_JOBS; fi
+echo "Adaptive vendor job cap: $RAM_JOBS"
 /usr/bin/python3 - "$AOSP/build/soong/cmd/soong_build/main.go" "$ART" <<'PY'
 import sys,hashlib
 from pathlib import Path

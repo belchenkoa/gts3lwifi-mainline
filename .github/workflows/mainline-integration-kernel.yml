@@ -1,0 +1,37 @@
+name: T825 upstream integration kernel
+on:
+  push:
+    branches: [integration/upstream-20261213]
+    paths:
+      - '.github/workflows/mainline-integration-kernel.yml'
+      - 'scripts/ci/build-mainline-kernel.sh'
+      - 'scripts/ci/kernel-*.config'
+      - 'pmaports/linux-postmarketos-qcom-msm8996/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  kernel:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/integration/upstream-20261213'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Record resources and build
+        shell: bash
+        run: |
+          free -h
+          df -h "$HOME"
+          nproc
+          export BUILD_JOBS="$(python3 -c 'import os; print(max(1,min(6,len(os.sched_getaffinity(0)),int(open("/proc/meminfo").readline().split()[1])//(3*1024*1024))))')"
+          echo "Kernel jobs=$BUILD_JOBS"
+          bash -n scripts/ci/build-mainline-kernel.sh
+          bash scripts/ci/build-mainline-kernel.sh
+      - name: Record artifact location
+        if: always()
+        run: echo "Kernel artifacts $HOME/android/mainline/artifacts/kernel-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"

@@ -64,6 +64,9 @@ if mode == "prior":
         if not re.search(r"^Build exit: 0; workspace: "+re.escape(str(p))+r"$",log.read_text(errors="replace"),re.M):continue
         candidates.append((tuple(map(int,aid.split("-"))),p,artifact))
     for _,p,artifact in sorted(candidates,reverse=True)[1:]:
+        # Vendor21/22 FCM reproduction requires this exact source tree.
+        if artifact.name == "kernel-47892877596-1":
+            continue
         verify(artifact)
         remove(p)
     # FCM audit scratch is reproducible and logs/matrices retained. Only

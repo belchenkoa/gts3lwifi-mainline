@@ -1,0 +1,42 @@
+name: GTS3 hardware test SDK APK
+on:
+  push:
+    branches: [integration/upstream-20261213]
+    paths:
+      - 'tools/hardware-test/**'
+      - 'scripts/ci/build-hardware-test-sdk.sh'
+      - '.github/workflows/gts3-hardware-test-sdk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gts3-hardware-test-sdk-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  apk:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/integration/upstream-20261213'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Ensure public SDK packages
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk"
+          if [[ ! -s "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/apksigner" ]]; then
+            sdkmanager --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+      - name: Build and verify standalone APK
+        run: |
+          bash -n scripts/ci/build-hardware-test-sdk.sh
+          bash scripts/ci/build-hardware-test-sdk.sh "$RUNNER_TEMP/gts3-apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Gts3HardwareTest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gts3-apk/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,37 @@
+name: T825 Vendor22 final offline kit
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - '.github/workflows/mainline-vendor22-final.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate versioned scripts
+        run: |
+          bash -n scripts/ci/build-standalone-vendor-v22.sh
+          bash -n scripts/ci/audit-current-fcm-v22.sh
+          bash -n scripts/ci/build-t825-ncm-update-v22.sh
+          sh -n scripts/ci/t825-ncm-update-init-v22.sh
+      - name: Assemble standalone Vendor22 from exact successful build
+        run: bash scripts/ci/build-standalone-vendor-v22.sh
+      - name: Audit exact Android 16 GSI and kernel
+        run: bash scripts/ci/audit-current-fcm-v22.sh
+      - name: Package NCM upgrade and rollback from verified Vendor21
+        run: bash scripts/ci/build-t825-ncm-update-v22.sh
+      - name: Record kit location
+        run: |
+          echo "Local kit: $HOME/android/mainline/artifacts/vendor-ncm-update-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+          echo "No hardware test or flash performed." >> "$GITHUB_STEP_SUMMARY"

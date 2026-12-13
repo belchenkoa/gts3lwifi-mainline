@@ -43,8 +43,12 @@ set_ctl() {
 # quaternary bus on T825, even if a generic DSP mixer control exists.
 compat=$(tr '\000' '\n' </proc/device-tree/compatible)
 failed=0
-set_ctl "Bottom 1 DAC Volume" 195
-set_ctl "Bottom 2 DAC Volume" 195
+bottom_gain=195
+if printf '%s\n' "$compat" | grep -qx samsung,gts3llte; then
+    bottom_gain=215
+fi
+set_ctl "Bottom 1 DAC Volume" "$bottom_gain"
+set_ctl "Bottom 2 DAC Volume" "$bottom_gain"
 if [ "$failed" -eq 0 ]; then
     set_ctl "PRIMARY_TDM_RX_0 Audio Mixer MultiMedia1" 1
 else

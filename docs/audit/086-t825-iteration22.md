@@ -1,0 +1,3 @@
+# Iteration 22 staged changes
+
+Vendor21 hardware report: steady playback improved; quiet output and startup stutter remain. Raise LTE bottom DAC from 195 (-30 dB) to 215 (-20 dB), retaining T820 gain and reserved top TDM. This is a conservative experimental step, not a validated protection limit. Keep the vendor21 PCM pacing correction. Bluetooth session state in AOSP15 is process local; a provider name substitution alone is not a verified fix. Current codec XML advertises AVC only; do not advertise HEVC/VP9 without component and driver verification. Camera, vibrator, wired audio, startup timing and diagnostic APK remain open. No kernel changes or automatic flashing.

@@ -2,7 +2,7 @@
 
 The patches of `pmaports/linux-postmarketos-qcom-msm8996`, sorted. `m001`-`m071` come from the MSM8996 community's tree (postmarketOS's msm8996 kernel; other boards, SMBCHG charger, haptics, sensor manager) and are listed only at the end. `0001`-`0236` are ours. A sort by subject and files, not a review: each patch still needs checking against current mainline before it is sent.
 
-## A. Generic MSM8996 / Qualcomm fixes in upstream drivers (79)
+## A. Generic MSM8996 / Qualcomm fixes in upstream drivers (80)
 
 Bugs and missing features in drivers every MSM8996 (and often MSM8998/SDM660) device uses. The first candidates for linux-arm-msm and the subsystem lists.
 
@@ -40,6 +40,9 @@ Bugs and missing features in drivers every MSM8996 (and often MSM8998/SDM660) de
 - `0212` media: venus: vdec: Smallest placeholder for an
 - `0213` media: venus: vdec: Parameter sets in front of the
 - `0214` media: venus: vdec: Keep the session across dma-buf
+- `0248` media: venus: End the session of an instance closed before
+  its buffers were used (the firmware's 16 sessions leaked: no decoder
+  or encoder started after Firefox's codec probes until a reboot)
 - `0215` media: venus: vdec: Keep the visible rectangle across
 - `0216` media: venus: vdec: Visible size from the H.264 SPS
 - `0217` media: venus: Drop the delayed capture buffers with the
@@ -112,11 +115,11 @@ Bugs and missing features in drivers every MSM8996 (and often MSM8998/SDM660) de
 - `0144` iio: qcom_smgr: use the standard soft timestamp channel
 - `0145` iio: qcom_smgr: give the gyroscope and magnetometer a
 
-## B. Drivers for chips on the Tab S3 (76)
+## B. Drivers for chips on the Tab S3 (78)
 
 New drivers or new chip variants. Upstreamable as drivers with bindings; several chips are in other Samsung devices too (SM5705: Galaxy J/A series).
 
-### Samsung AMS968HH01 panel (14)
+### Samsung AMS968HH01 panel (16)
 
 - `0002` drm/panel: Add Samsung AMS968HH01 (ANA38401) dual-DSI panel
 - `0005` drm/panel: samsung-ams968hh01: program the mDNIe block to
@@ -132,6 +135,14 @@ New drivers or new chip variants. Upstreamable as drivers with bindings; several
 - `0066` dt-bindings: display: panel: samsung,ams968hh01: add a
 - `0067` drm/panel: samsung-ams968hh01: compensate ELVSS for the
 - `0088` drm/panel: samsung-ams968hh01: keep HBM out of the backlight
+- `0249` drm/panel: ams968hh01: mDNIe screen modes and the downstream
+  sysfs (Samsung's tables: the screen modes with Adaptive by default,
+  sunlight, night, accessibility; the downstream /sys/class/mdnie and
+  /sys/class/lcd/panel files are for LineageOS's LiveDisplay HAL and
+  would be dropped upstream)
+- `0250` drm/panel: ams968hh01: Wait before a quick power-on after a
+  power-off (OrangeFox's off/on within 15 ms lost the init sequence and
+  left the picture washed out, issue #31)
 
 ### Silicon Mitus SM5705 (fuel gauge, charger, MUIC) (24)
 
@@ -230,7 +241,7 @@ The board itself. Goes upstream as one DTS once the bindings from B are in.
 - `0235` arm64: dts: qcom: gts3lwifi: Bluetooth holds the Rome 3.3 V
 - `0236` arm64: dts: qcom: gts3lwifi: Wake-up sources in deep sleep
 
-## D. Local only: debug aids, downstream ABIs, Android (19)
+## D. Local only: debug aids, downstream ABIs, Android (23)
 
 Not for mainline as they are: bring-up aids, the downstream QSEECOM ABI (upstream's qseecom framework differs), Android-only kernel features and our Android kernel config, the fingerprint control driver for the downstream HAL.
 
@@ -250,7 +261,7 @@ Not for mainline as they are: bring-up aids, the downstream QSEECOM ABI (upstrea
 - `0194` input: misc: egis-et5xx-ctrl: create the fingerprint
 - `0195` input: misc: egis-et5xx-ctrl: report the sensor type
 
-### Android kernel features and config (9)
+### Android kernel features and config (13)
 
 - `0198` kernel/configs: gts3-android.config: what Android
 - `0199` fs: Keep PID 1's previous fs_struct while its threads
@@ -261,6 +272,10 @@ Not for mainline as they are: bring-up aids, the downstream QSEECOM ABI (upstrea
 - `0205` kernel/configs: gts3-android: The cgroup v1 cpuset hierarchy
 - `0219` kernel/configs: gts3-android: vkms for a board without a
 - `0222` kernel/configs: gts3-android: The MPM for deep sleep
+- `0244` kernel/configs: gts3-android: what Android 16's own kernels
+- `0245` usb: dwc3: gadget: keep the system awake while a host is
+- `0246` mm: memfd: label memfds like ashmem for Android 16's policy
+- `0247` cgroup-v1: let CAP_SYS_NICE move other tasks between
 
 ## The MSM8996 community's patches (70)
 

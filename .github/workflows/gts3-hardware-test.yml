@@ -1,0 +1,45 @@
+name: GTS3 hardware test APK
+on:
+  push:
+    branches: [android-mainline-t825]
+    paths:
+      - 'tools/hardware-test/**'
+      - '.github/workflows/gts3-hardware-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mainline-oni-chan
+  cancel-in-progress: false
+jobs:
+  apk:
+    if: github.repository == 'belchenkoa/gts3lwifi-mainline' && github.ref == 'refs/heads/android-mainline-t825'
+    runs-on: [self-hosted, Linux, X64, android-mainline]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build standalone test APK from cached AOSP 15
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="$HOME/android/mainline"
+          AOSP="$BASE/aosp15"
+          ART="$BASE/artifacts/hardware-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$ART"
+          exec 9>"$BASE/vendor-build.lock"
+          flock -n 9
+          TARGET="$AOSP/packages/apps/Gts3HardwareTest"
+          mkdir -p "$TARGET"
+          rsync -a --delete tools/hardware-test/ "$TARGET/"
+          git rev-parse HEAD > "$ART/source-commit.txt"
+          cd "$AOSP"
+          source build/envsetup.sh
+          lunch aosp_gts3-bp1a-userdebug
+          m -j2 Gts3HardwareTest
+          APK=$(find out/target/product/gts3 -path '*/Gts3HardwareTest/Gts3HardwareTest.apk' -type f | head -n1)
+          test -n "$APK"
+          cp "$APK" "$ART/Gts3HardwareTest.apk"
+          (cd "$ART"; sha256sum Gts3HardwareTest.apk source-commit.txt > SHA256SUMS; sha256sum -c SHA256SUMS)
+          echo "Local APK: $ART" >> "$GITHUB_STEP_SUMMARY"

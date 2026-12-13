@@ -1,0 +1,8 @@
+android_app {
+    name: "Gts3HardwareTest",
+    manifest: "AndroidManifest.xml",
+    srcs: ["src/**/*.java"],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    certificate: "testkey",
+}

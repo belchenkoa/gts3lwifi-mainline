@@ -1,0 +1,8 @@
+# build outputs and local inputs (binaries, images, firmware stay out of the repo)
+health/health-mainline
+health/lights-mainline
+health/seh-stubs
+ramdisk-bin-busybox
+bdaddr/gts3-bdaddr
+img/
+dl/

@@ -1,0 +1,8 @@
+.build/
+.key.jks
+vtest.apk
+vtest.apk.idsig
+apptest/out/
+apptest/debug.keystore
+clips/*.mp4
+clips/*.webm

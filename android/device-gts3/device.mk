@@ -175,7 +175,8 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
 PRODUCT_VENDOR_PROPERTIES += \
-    bluetooth.core.le.vendor_capabilities.enabled=false
+    bluetooth.core.le.vendor_capabilities.enabled=false \
+    persist.vendor.gts3.bt.provider_configured=0
 
 # --- Vanilla GSI migration: generated AOSP Health implementation ---
 # The release configuration freezes the reference service at AIDL v3.

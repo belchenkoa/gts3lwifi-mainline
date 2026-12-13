@@ -35,9 +35,12 @@ jobs:
           rsync -a --delete tools/hardware-test/ "$TARGET/"
           git rev-parse HEAD > "$ART/source-commit.txt"
           cd "$AOSP"
+          # AOSP envsetup assumes unset variables are allowed.
+          set +u
           source build/envsetup.sh
           lunch aosp_gts3-bp1a-userdebug
           m -j2 Gts3HardwareTest
+          set -u
           APK=$(find out/target/product/gts3 -path '*/Gts3HardwareTest/Gts3HardwareTest.apk' -type f | head -n1)
           test -n "$APK"
           cp "$APK" "$ART/Gts3HardwareTest.apk"

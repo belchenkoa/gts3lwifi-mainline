@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
         button("Microphone: play recording", this::playRecording);
         button("Vibration: 200 ms", this::vibrate);
         button("List audio routes, cameras, sensors, codecs", this::inventory);
+        button("Test front and rear camera frames", this::testCameras);
+        button("Test hardware decoder with local video", this::selectVideo);
         TextView pen = new TextView(this);
         pen.setText("Touch / S Pen test area");
         pen.setTextColor(Color.WHITE);
@@ -189,8 +191,40 @@ public class MainActivity extends Activity {
         }
         note("Inventory complete; enumeration is not a functional test.");
     }
+    private boolean mediaProbeBusy;
+    private void testCameras() {
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA},11); return;
+        }
+        if(mediaProbeBusy) { note("Media test already active"); return; }
+        mediaProbeBusy=true;
+        note("Camera test: attempting actual YUV frames, no images saved");
+        new Thread(() -> {
+            try {
+                for(String s:MediaProbes.cameras(this)) runOnUiThread(() -> note(s));
+            } catch(Exception e) { runOnUiThread(() -> note("Camera test error: "+e)); }
+            finally { runOnUiThread(() -> mediaProbeBusy=false); }
+        },"gts3-camera-probe").start();
+    }
+    private void selectVideo() {
+        if(mediaProbeBusy) { note("Media test already active"); return; }
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.setType("video/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(i,42);
+    }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==42 && result==RESULT_OK && data!=null && data.getData()!=null && !mediaProbeBusy) {
+            final android.net.Uri uri=data.getData();
+            mediaProbeBusy=true;
+            note("Hardware decoder test: decoding up to 60 frames");
+            new Thread(() -> {
+                try { String s=MediaProbes.decode(this,uri); runOnUiThread(() -> note(s)); }
+                catch(Exception e) { runOnUiThread(() -> note("Decoder error: "+e)); }
+                finally { runOnUiThread(() -> mediaProbeBusy=false); }
+            },"gts3-codec-probe").start();
+            return;
+        }
         if(request==41 && result==RESULT_OK && data!=null && data.getData()!=null) {
             try(OutputStream o=getContentResolver().openOutputStream(data.getData())) {
                 if(o==null) throw new IOException("No output stream");

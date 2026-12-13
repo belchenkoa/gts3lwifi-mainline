@@ -28,5 +28,32 @@
             <Limit name="performance-point-3840x2160" range="30-30" />
             <Feature name="adaptive-playback" />
         </MediaCodec>
+        <!-- Experimental: prefer existing software decoder until direct tests pass. -->
+        <MediaCodec name="c2.v4l2.hevc.decoder" type="video/hevc" rank="1024">
+            <Limit name="size" min="96x96" max="1920x1080" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="1" />
+        </MediaCodec>
+        <!-- Experimental: prefer existing software decoder until direct tests pass. -->
+        <MediaCodec name="c2.v4l2.vp8.decoder" type="video/x-vnd.on2.vp8" rank="1024">
+            <Limit name="size" min="96x96" max="1920x1080" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="1" />
+        </MediaCodec>
+        <!-- Experimental: prefer existing software decoder until direct tests pass. -->
+        <MediaCodec name="c2.v4l2.vp9.decoder" type="video/x-vnd.on2.vp9" rank="1024">
+            <Limit name="size" min="96x96" max="1920x1080" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="blocks-per-second" range="1-244800" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Limit name="concurrent-instances" max="1" />
+        </MediaCodec>
     </Decoders>
 </MediaCodecs>

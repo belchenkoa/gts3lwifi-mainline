@@ -81,3 +81,10 @@ service vendor.tqftpserv /vendor/bin/tqftpserv
     group system
     oneshot
     disabled
+
+# TrebleDroid persists sysbta=true on existing /data. The vendor audio APEX
+# uses the in-process default provider. Migrate once after persistent props
+# load, retaining the ability to restore sysbta explicitly without a loop.
+on property:ro.persistent_properties.ready=true && property:persist.vendor.gts3.bt.provider_configured=0
+    setprop persist.bluetooth.system_audio_hal.enabled false
+    setprop persist.vendor.gts3.bt.provider_configured 1

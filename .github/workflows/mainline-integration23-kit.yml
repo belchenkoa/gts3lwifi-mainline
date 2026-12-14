@@ -20,7 +20,6 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          for pair in "NaN" ; do :; done
           for spec in '49152979011:448bee6a44064e88eb12ad279ce0fb49c175c7eb' '49153088806:d46e2ec14bfdb6360e5092eb4217bee92c6e818e'; do
             id="${spec%%:*}"
             sha="${spec#*:}"
@@ -45,6 +44,8 @@ jobs:
       group: mainline-oni-chan
       cancel-in-progress: false
     timeout-minutes: 240
+    env:
+      T825_PACKAGE_ID: '49153383634-1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -53,8 +54,24 @@ jobs:
         run: |
           for f in scripts/ci/package-integration23.sh scripts/ci/build-standalone-vendor-v23.sh scripts/ci/audit-current-fcm-v23.sh scripts/ci/build-t825-touch-v23.sh scripts/ci/build-t825-ncm-update-v23.sh; do bash -n "$f"; done
           sh -n scripts/ci/t825-ncm-update-init-v23.sh
-      - name: Prepare new matched kernel and boot package
-        run: bash scripts/ci/package-integration23.sh
+      - name: Reuse verified successful boot and module package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          base="$HOME/android/mainline"
+          p="$base/artifacts/package-$T825_PACKAGE_ID"
+          k="$base/artifacts/kernel-49152979011-1"
+          v="$base/artifacts/vendor-49153088806-1"
+          grep -Fxq 'Packaging exit: 0' "$base/logs/package-$T825_PACKAGE_ID.log"
+          (cd "$p"; sha256sum -c SHA256SUMS)
+          sha256sum -c "$p/input-manifest-SHA256SUMS"
+          cmp "$p/kernel-source-commit.txt" "$k/source-commit.txt"
+          cmp "$p/raw-vendor-source-commit.txt" "$v/source-commit.txt"
+          cmp "$p/kernel.release" "$k/kernel.release"
+          grep -Fxq "kernel=$k" "$p/package-inputs.txt"
+          grep -Fxq "vendor=$v" "$p/package-inputs.txt"
+          test "$(cat "$p/vendor-input.txt")" = "$v/vendor.img"
+          echo "Reused package: $p" >> "$GITHUB_STEP_SUMMARY"
       - name: Assemble standalone vendor with new kernel modules
         run: bash scripts/ci/build-standalone-vendor-v23.sh
       - name: Fresh VINTF audit on exact standalone and pinned Android16 GSI

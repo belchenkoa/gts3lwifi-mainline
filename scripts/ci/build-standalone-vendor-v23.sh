@@ -5,9 +5,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BASE="$HOME/android/mainline"
 K="$BASE/artifacts/kernel-49152979011-1"
 V="$BASE/artifacts/vendor-49153088806-1"
-P="$BASE/artifacts/package-$ID"
-AOSP="$BASE/aosp15"
 ID="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
+PACKAGE_ID="${T825_PACKAGE_ID:-$ID}"
+[[ "$PACKAGE_ID" =~ ^([0-9]+|local)-[0-9]+$ ]]
+P="$BASE/artifacts/package-$PACKAGE_ID"
+AOSP="$BASE/aosp15"
 OUT="$BASE/artifacts/standalone-$ID"
 mkdir -p "$OUT" "$BASE/logs"
 exec > >(tee "$BASE/logs/standalone-$ID.log" "$OUT/build.log") 2>&1

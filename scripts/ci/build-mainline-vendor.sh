@@ -361,10 +361,13 @@ fi
 mkdir -p device/samsung/gts3
 rsync -a --checksum --no-times --delete "$ROOT/android/device-gts3/" device/samsung/gts3/
 bash "$ROOT/scripts/ci/migrate-codec2-patch.sh" "$AOSP" "$ART"
+bash "$ROOT/scripts/ci/migrate-v24-audio.sh" "$AOSP" "$ART"
 echo "Checking vendor patches: $(date -Is)"
 guarded patch-check 30 15 bash device/samsung/gts3/patches/apply.sh --check
 guarded patch-apply 30 15 bash device/samsung/gts3/patches/apply.sh
-python3 "$ROOT/android/device-gts3/patches/gts3-real-alsa.py" "$AOSP/hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp" "$ART" "$AOSP/system/media/alsa_utils/alsa_device_profile.c"
+cp "$AOSP/hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp" "$ART/StreamPrimary-v24.cpp"
+cp "$AOSP/system/media/alsa_utils/alsa_device_proxy.c" "$ART/alsa_device_proxy-v24.c"
+cp "$AOSP/external/tinyalsa_new/src/pcm.c" "$ART/tinyalsa-new-v24.c"
 
 # Mesa's Android makefile explicitly puts /usr/bin before the inherited PATH.
 # Patch only the known host-tool invocation, idempotently, in the build checkout.

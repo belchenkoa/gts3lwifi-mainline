@@ -1,5 +1,5 @@
 diff --git a/alsa_utils/alsa_device_proxy.c b/alsa_utils/alsa_device_proxy.c
-index 5a43697..56bb103 100644
+index 5a43697..dfc7e5f 100644
 --- a/alsa_utils/alsa_device_proxy.c
 +++ b/alsa_utils/alsa_device_proxy.c
 @@ -25,6 +25,8 @@
@@ -43,7 +43,7 @@ index 5a43697..56bb103 100644
 +    if (proxy->profile->direction != PCM_OUT) {
 +        return;
 +    }
-+    if (!property_get_bool("ro.audio.alsa.silence_on_underrun", false)) {
++    if (!property_get_bool("ro.vendor.audio.alsa.silence_on_underrun", false)) {
 +        return;
 +    }
 +
@@ -69,3 +69,57 @@ index 5a43697..56bb103 100644
      proxy->pcm = NULL;
      enum pcm_format format = profile->default_config.format;
      if (format >= 0 && (size_t)format < ARRAY_SIZE(format_byte_size_map)) {
+@@ -180,6 +226,36 @@ int proxy_open(alsa_device_proxy * proxy)
+         return -ENOMEM;
+     }
+ 
++    /*
++     * Some DSPs take only whole multiples of their smallest period (the
++     * Qualcomm q6 capture front ends: 10 ms, 480 frames at 48 kHz, and at most
++     * 4096 bytes, so 1024 frames of stereo is refused although 960 is fine):
++     * try once more with the largest such multiple that fits the request.
++     * (A built-in device's profile has no hardware limits, so ask the PCM.)
++     */
++    unsigned int hw_min_period = 0;
++    if (!pcm_is_ready(proxy->pcm)) {
++        struct pcm_params* params =
++                pcm_params_get(profile->card, profile->device, profile->direction);
++        if (params != NULL) {
++            hw_min_period = pcm_params_get_min(params, PCM_PARAM_PERIOD_SIZE);
++            pcm_params_free(params);
++        }
++    }
++    if (hw_min_period > 0 && proxy->alsa_config.period_size > hw_min_period &&
++            proxy->alsa_config.period_size % hw_min_period != 0) {
++        const unsigned int fit = proxy->alsa_config.period_size / hw_min_period * hw_min_period;
++        ALOGW("proxy_open(): %s; period %u -> %u frames", pcm_get_error(proxy->pcm),
++              proxy->alsa_config.period_size, fit);
++        pcm_close(proxy->pcm);
++        proxy->alsa_config.period_size = fit;
++        proxy->pcm = pcm_open(profile->card, profile->device,
++                profile->direction | ALSA_CLOCK_TYPE, &proxy->alsa_config);
++        if (proxy->pcm == NULL) {
++            return -ENOMEM;
++        }
++    }
++
+     if (!pcm_is_ready(proxy->pcm)) {
+         ALOGE("  proxy_open() pcm_is_ready() failed: %s", pcm_get_error(proxy->pcm));
+ #if defined(LOG_PCM_PARAMS)
+@@ -190,6 +266,16 @@ int proxy_open(alsa_device_proxy * proxy)
+         return -ENOMEM;
+     }
+ 
++#if defined(TINYALSA_VERSION_MAJOR) && TINYALSA_VERSION_MAJOR >= 2
++    /* The period size is only a minimum: keep what the driver chose, which the
++     * stream's buffer and latency accounting go by */
++    const struct pcm_config* actual = pcm_get_config(proxy->pcm);
++    if (actual != NULL && actual->period_size != 0) {
++        proxy->alsa_config.period_size = actual->period_size;
++        proxy->alsa_config.period_count = actual->period_count;
++    }
++#endif
++
+     return 0;
+ }
+ 

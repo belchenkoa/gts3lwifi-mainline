@@ -29,4 +29,6 @@ done <<'LIST'
 14-external-libdrm.patch external/libdrm
 16-external-tinyalsa.patch external/tinyalsa
 17-external-v4l2_codec2.patch external/v4l2_codec2
+18-external-tinyalsa_new.patch external/tinyalsa_new
+19-hardware-interfaces-physical-audio.patch hardware/interfaces
 LIST

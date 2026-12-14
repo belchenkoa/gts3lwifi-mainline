@@ -7,8 +7,9 @@
      one IModule per module listed in audio_policy_configuration.xml, and
      audioserver waits for IModule/default: without this file Android never
      gets past the boot logo (lesson from the J5 tree, whose layout this
-     follows). Headphones and the headset mic are PCMs of their own, added
-     with jack routing. -->
+     follows). Headphones (PCM 1) and the headset mic (PCM 3) are PCMs of their
+     own, connected when the jack reports them; the HAL takes their PCMs from
+     ro.vendor.audio.primary.* (Android gives an analog jack no address). -->
 <module name="default" halVersion="2.0">
   <attachedDevices>
     <item>Speaker</item>
@@ -34,9 +35,23 @@
       <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                samplingRates="48000" channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
     </devicePort>
+    <devicePort tagName="Wired Headset" type="AUDIO_DEVICE_OUT_WIRED_HEADSET" role="sink">
+      <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+               samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+    </devicePort>
+    <devicePort tagName="Wired Headphones" type="AUDIO_DEVICE_OUT_WIRED_HEADPHONE" role="sink">
+      <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+               samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+    </devicePort>
+    <devicePort tagName="Wired Headset Mic" type="AUDIO_DEVICE_IN_WIRED_HEADSET" role="source">
+      <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+               samplingRates="48000" channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
+    </devicePort>
   </devicePorts>
   <routes>
     <route type="mix" sink="Speaker" sources="primary output"/>
-    <route type="mix" sink="primary input" sources="Built-In Mic"/>
+    <route type="mix" sink="Wired Headset" sources="primary output"/>
+    <route type="mix" sink="Wired Headphones" sources="primary output"/>
+    <route type="mix" sink="primary input" sources="Built-In Mic,Wired Headset Mic"/>
   </routes>
 </module>

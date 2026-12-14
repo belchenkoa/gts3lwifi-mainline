@@ -82,5 +82,39 @@ set_ctl "AMIC MUX1" ADC4
 set_ctl "ADC3 Volume" 16
 set_ctl "ADC4 Volume" 16
 
-log_audio "Mixer setup finished: bottom=$bottom_failed top=$top_failed capture=$failed"
-[ "$bottom_failed" -eq 0 ] && [ "$top_failed" -eq 0 ] && [ "$failed" -eq 0 ]
+capture_failed=$failed
+failed=0
+# Headphones on PCM 1: MultiMedia2 -> SLIMBUS_6_RX -> AIF4_PB -> SLIM RX5/RX6
+# -> the WCD9335's HPH amplifiers (class H, compander), postmarketOS's
+# levels. Powered only while PCM 1 plays (DAPM); Android routes there only
+# with something in the jack.
+set_ctl "SLIM RX5 MUX" AIF4_PB
+set_ctl "SLIM RX6 MUX" AIF4_PB
+set_ctl "SLIMBUS_6_RX Audio Mixer MultiMedia2" 1
+set_ctl "RX INT1_2 MUX" RX5
+set_ctl "RX INT2_2 MUX" RX6
+set_ctl "RX INT1 DEM MUX" CLSH_DSM_OUT
+set_ctl "RX INT2 DEM MUX" CLSH_DSM_OUT
+set_ctl "RX HPH Mode" "Class-H Low Power"
+set_ctl "COMP1 Switch" 1
+set_ctl "COMP2 Switch" 1
+set_ctl "HPHL Volume" 20
+set_ctl "HPHR Volume" 20
+set_ctl "RX1 Mix Digital Volume" 74
+set_ctl "RX2 Mix Digital Volume" 74
+
+# Headset mic on PCM 3: MultiMedia4 <- SLIMBUS_1_TX <- AIF2_CAP <- SLIM TX2/TX3
+# <- DEC2/DEC3 <- AMIC2 (one mic, the back end is always stereo)
+set_ctl "MultiMedia4 Mixer SLIMBUS_1_TX" 1
+set_ctl "AIF2_CAP Mixer SLIM TX2" 1
+set_ctl "AIF2_CAP Mixer SLIM TX3" 1
+set_ctl "SLIM TX2 MUX" DEC2
+set_ctl "SLIM TX3 MUX" DEC3
+set_ctl "ADC MUX2" AMIC
+set_ctl "ADC MUX3" AMIC
+set_ctl "AMIC MUX2" ADC2
+set_ctl "AMIC MUX3" ADC2
+set_ctl "ADC2 Volume" 20
+
+log_audio "Mixer setup finished: bottom=$bottom_failed top=$top_failed capture=$capture_failed headset=$failed"
+[ "$bottom_failed" -eq 0 ] && [ "$top_failed" -eq 0 ] && [ "$capture_failed" -eq 0 ] && [ "$failed" -eq 0 ]

@@ -1,0 +1,185 @@
+diff --git a/audio/aidl/default/Android.bp b/audio/aidl/default/Android.bp
+index 967d0b9..062b961 100644
+--- a/audio/aidl/default/Android.bp
++++ b/audio/aidl/default/Android.bp
+@@ -42,6 +42,8 @@ cc_defaults {
+ 
+ cc_library {
+     name: "libaudioserviceexampleimpl",
++    // gts3: the built-in speakers' sound (StreamPrimary)
++    static_libs: ["//device/samsung/gts3:libgts3speaker"],
+     defaults: [
+         "aidlaudioservice_defaults",
+         "latest_android_media_audio_common_types_ndk_shared",
+@@ -133,6 +135,7 @@ cc_binary {
+     ],
+     static_libs: [
+         "libaudioserviceexampleimpl",
++        "//device/samsung/gts3:libgts3speaker",
+     ],
+     shared_libs: [
+         "android.hardware.bluetooth.audio-impl",
+diff --git a/audio/aidl/default/include/core-impl/StreamPrimary.h b/audio/aidl/default/include/core-impl/StreamPrimary.h
+index 4f19a46..8ea3398 100644
+--- a/audio/aidl/default/include/core-impl/StreamPrimary.h
++++ b/audio/aidl/default/include/core-impl/StreamPrimary.h
+@@ -25,6 +25,8 @@
+ #include "StreamAlsa.h"
+ #include "primary/PrimaryMixer.h"
+ 
++struct gts3_speaker_fx;
++
+ namespace aidl::android::hardware::audio::core {
+ 
+ class StreamPrimary : public StreamAlsa {
+@@ -51,6 +53,12 @@ class StreamPrimary : public StreamAlsa {
+     bool isStubStream();
+ 
+     const bool mIsAsynchronous;
++    // gts3: the speaker sound, for output to the built-in speakers only
++    // (set from the binder thread, applied on the worker)
++    struct gts3_speaker_fx* mSpeakerFx = nullptr;
++    std::atomic<bool> mToSpeaker = false;
++    bool mSpeakerFxFresh = false;
++    void speakerFx(void* buffer, size_t frameCount, int32_t* latencyMs);
+     int64_t mStartTimeNs = 0;
+     long mFramesSinceStart = 0;
+     bool mSkipNextTransfer = false;
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index 46e384e..c7f0cde 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -26,6 +26,7 @@
+ #include <error/expected_utils.h>
+ 
+ #include "core-impl/StreamPrimary.h"
++#include "gts3_speaker_fx.h"
+ 
+ using aidl::android::hardware::audio::common::SinkMetadata;
+ using aidl::android::hardware::audio::common::SourceMetadata;
+@@ -39,6 +40,8 @@ using android::base::GetBoolProperty;
+ 
+ namespace aidl::android::hardware::audio::core {
+ 
++static constexpr bool kEmulatorPacing = false;
++
+ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+     : StreamAlsa(context, metadata, 3 /*readWriteRetries*/),
+       mIsAsynchronous(!!getContext().getAsyncCallback()),
+@@ -48,9 +51,39 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+ 
+ ::android::status_t StreamPrimary::init() {
+     RETURN_STATUS_IF_ERROR(mStubDriver.init());
++    if (!mIsInput && mSpeakerFx == nullptr) {
++        mSpeakerFx = gts3_speaker_fx_open(getContext().getSampleRate());
++        if (mSpeakerFx == nullptr) LOG(ERROR) << __func__ << ": no speaker sound";
++    }
+     return StreamAlsa::init();
+ }
+ 
++// gts3: the stock firmware's speaker processing (Samsung's SoundBooster,
++// re-created from measurements) on everything the built-in speakers play;
++// stereo 16-bit or float, else the audio goes out as it is
++void StreamPrimary::speakerFx(void* buffer, size_t frameCount, int32_t* latencyMs) {
++    if (mSpeakerFx == nullptr || !mToSpeaker) {
++        mSpeakerFxFresh = false;
++        return;
++    }
++    if (!mSpeakerFxFresh) {
++        if (gts3_speaker_fx_reset(mSpeakerFx) != 0) return;
++        mSpeakerFxFresh = true;
++    }
++    using ::aidl::android::media::audio::common::PcmType;
++    const auto pcm = getContext().getFormat().pcm;
++    if (pcm == PcmType::INT_16_BIT && mFrameSizeBytes == 2 * sizeof(int16_t)) {
++        gts3_speaker_fx_process_s16(mSpeakerFx, static_cast<int16_t*>(buffer), frameCount);
++    } else if (pcm == PcmType::FLOAT_32_BIT && mFrameSizeBytes == 2 * sizeof(float)) {
++        gts3_speaker_fx_process_f32(mSpeakerFx, static_cast<float*>(buffer), frameCount);
++    } else {
++        return;
++    }
++    if (latencyMs != nullptr) {
++        *latencyMs += GTS3_SPEAKER_FX_LATENCY * 1000 / getContext().getSampleRate();
++    }
++}
++
+ ::android::status_t StreamPrimary::drain(StreamDescriptor::DrainMode mode) {
+     return isStubStreamOnWorker() ? mStubDriver.drain(mode) : StreamAlsa::drain(mode);
+ }
+@@ -66,6 +99,7 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+ }
+ 
+ ::android::status_t StreamPrimary::standby() {
++    mSpeakerFxFresh = false;  // gts3: no tail of the last sound after standby
+     return isStubStreamOnWorker() ? mStubDriver.standby() : StreamAlsa::standby();
+ }
+ 
+@@ -96,18 +130,26 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+     if (isStubStreamOnWorker()) {
+         return mStubDriver.transfer(buffer, frameCount, actualFrameCount, latencyMs);
+     }
++    if (!mIsInput) speakerFx(buffer, frameCount, nullptr);
+     // This is a workaround for the emulator implementation which has a host-side buffer
+     // and is not being able to achieve real-time behavior similar to ADSPs (b/302587331).
+     if (!mSkipNextTransfer) {
+         RETURN_STATUS_IF_ERROR(
+                 StreamAlsa::transfer(buffer, frameCount, actualFrameCount, latencyMs));
++        if (!mIsInput && mSpeakerFxFresh && latencyMs != nullptr) {
++            *latencyMs += GTS3_SPEAKER_FX_LATENCY * 1000 / getContext().getSampleRate();
++        }
+     } else {
+         LOG(DEBUG) << __func__ << ": skipping transfer (" << frameCount << " frames)";
+         *actualFrameCount = frameCount;
+         if (mIsInput) memset(buffer, 0, frameCount * mFrameSizeBytes);
+         mSkipNextTransfer = false;
+     }
+-    if (!mIsAsynchronous) {
++    // gts3: an ALSA PCM on a DSP paces the writer itself (the write blocks
++    // until there is room); the emulator's pacing below slept on top of that
++    // and, whenever it found itself behind, dropped the next buffer outright:
++    // audible gaps on real hardware
++    if (!mIsAsynchronous && kEmulatorPacing) {
+         const long bufferDurationUs =
+                 (*actualFrameCount) * MICROS_PER_SECOND / mContext.getSampleRate();
+         const auto totalDurationUs =
+@@ -138,6 +180,8 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+ void StreamPrimary::shutdown() {
+     StreamAlsa::shutdown();
+     mStubDriver.shutdown();
++    gts3_speaker_fx_close(mSpeakerFx);
++    mSpeakerFx = nullptr;
+ }
+ 
+ ndk::ScopedAStatus StreamPrimary::setConnectedDevices(const ConnectedDevices& devices) {
+@@ -151,7 +195,31 @@ ndk::ScopedAStatus StreamPrimary::setConnectedDevices(const ConnectedDevices& de
+         const bool useStubDriver = devices.empty() || useStubStream(mIsInput, devices[0]);
+         std::lock_guard l(mLock);
+         mAlsaDeviceId = useStubDriver ? kStubDeviceId : getCardAndDeviceId(devices);
++        // gts3: built-in mics always carry the address "bottom" or "back" (the
++        // framework's mic selection needs those) and an analog jack's devices
++        // none, so their PCMs are properties
++        if (!useStubDriver && !devices.empty() && mAlsaDeviceId == kDefaultCardAndDeviceId) {
++            const AudioDeviceType type = devices[0].type.type;
++            const char* prop = nullptr;
++            if (type == AudioDeviceType::IN_HEADSET) {
++                prop = "ro.vendor.audio.primary.headset_mic_address";
++            } else if (mIsInput) {
++                prop = "ro.vendor.audio.primary.mic_address";
++            } else if (type == AudioDeviceType::OUT_HEADSET ||
++                       type == AudioDeviceType::OUT_HEADPHONE) {
++                prop = "ro.vendor.audio.primary.headphone_address";
++            }
++            const std::string address =
++                    prop != nullptr ? ::android::base::GetProperty(prop, "") : "";
++            AlsaDeviceId id;
++            if (sscanf(address.c_str(), "CARD_%d_DEV_%d", &id.first, &id.second) == 2) {
++                mAlsaDeviceId = id;
++            }
++        }
+     }
++    // gts3: the speaker sound only for the built-in speakers
++    mToSpeaker = !mIsInput && devices.size() == 1 &&
++                 devices[0].type.type == AudioDeviceType::OUT_SPEAKER;
+     if (!devices.empty()) {
+         auto streamDataProcessor = getContext().getStreamDataProcessor().lock();
+         if (streamDataProcessor != nullptr) {

@@ -1,0 +1,27 @@
+// Copyright (C) 2026 The gts3lwifi-mainline project
+// SPDX-License-Identifier: Apache-2.0
+//
+// The speaker sound the audio HAL applies to the built-in speakers (patch
+// 03, StreamPrimary): the stock firmware's speaker processing, re-created
+// from measurements; gts3-speaker.c is postmarketOS's LADSPA plugin as is.
+
+cc_library_static {
+    name: "libgts3speaker",
+    vendor: true,
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.hardware.audio",
+    ],
+    srcs: [
+        "gts3-speaker.c",
+        "gts3_speaker_fx.c",
+    ],
+    local_include_dirs: ["."],
+    export_include_dirs: ["."],
+    cflags: [
+        "-O2",
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+}

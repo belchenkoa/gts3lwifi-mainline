@@ -1,0 +1,24 @@
+diff --git a/src/pcm.c b/src/pcm.c
+index 1b2103a..7c6d203 100644
+--- a/src/pcm.c
++++ b/src/pcm.c
+@@ -484,7 +484,19 @@ int pcm_set_config(struct pcm *pcm, const struct pcm_config *config)
+     /* get our refined hw_params */
+     pcm->config.period_size = param_get_int(&params, SNDRV_PCM_HW_PARAM_PERIOD_SIZE);
+     pcm->config.period_count = param_get_int(&params, SNDRV_PCM_HW_PARAM_PERIODS);
++    /* From here on, work with the refined configuration: the period size is
++     * only a minimum (param_set_min above), and a driver may round it up. The
++     * buffer size and the default thresholds must follow, or a stop threshold
++     * below the real buffer size stops the stream on every write. */
++    const unsigned int requested_frames = config->period_count * config->period_size;
++    config = &pcm->config;
+     pcm->buffer_size = config->period_count * config->period_size;
++    /* A silence fill of the whole requested buffer means the whole buffer */
++    if (pcm->config.silence_threshold == requested_frames &&
++        pcm->config.silence_size == requested_frames) {
++        pcm->config.silence_threshold = pcm->buffer_size;
++        pcm->config.silence_size = pcm->buffer_size;
++    }
+ 
+     if (pcm->flags & PCM_MMAP) {
+         pcm->mmap_buffer = pcm->ops->mmap(pcm->data, NULL, pcm_frames_to_bytes(pcm, pcm->buffer_size),
